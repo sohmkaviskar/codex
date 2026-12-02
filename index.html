@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Codex — Notes</title>
+  <title>Codex</title>
   <meta name="description" content="Minimal single-column notes reader for Codex." />
   <script>
     (function () {
@@ -22,73 +22,55 @@
   <!-- Figma Frame 12 (164:4): centered single-column layout -->
   <div class="page-canvas" data-node-id="164:4">
     <main class="reader-column" data-node-id="164:3" aria-label="Notes reader">
-      <!-- Top minimal header inside the 725px column -->
       <header class="reader-header">
         <div class="header-top-row">
-          <div class="brand-group">
-            <div class="brand-text">
-              <h1 class="site-title">Codex</h1>
-              <span class="site-subtitle" id="last-updated">Daily Notes</span>
-            </div>
+          <div class="header-left">
+            <span class="site-title">Codex</span>
+            <nav class="notes-pills" id="notes-pills" aria-label="Notes"></nav>
           </div>
 
           <div class="header-actions" role="toolbar" aria-label="Reader controls">
             <button
               type="button"
-              class="icon-btn"
+              class="ghost-btn"
               id="outline-toggle"
               aria-expanded="false"
               aria-controls="outline-popover"
               aria-label="Contents"
-              title="Contents"
-            >
-              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
-                <path d="M2.5 4h11M2.5 8h8M2.5 12h10" />
-              </svg>
-              <span>Contents</span>
-            </button>
+            >Contents</button>
             <button
               type="button"
-              class="icon-btn"
+              class="ghost-btn"
               id="search-toggle"
               aria-expanded="false"
               aria-controls="search-bar"
               aria-label="Find in Note"
-              title="Find in Note (Ctrl+K)"
-            >
-              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
-                <circle cx="7" cy="7" r="4.75" />
-                <path d="M10.5 10.5L13.5 13.5" />
-              </svg>
-            </button>
+              title="Find (Ctrl+K)"
+            >Find</button>
             <button
               type="button"
-              class="icon-btn"
+              class="ghost-btn ghost-icon-btn"
               id="theme-toggle"
-              aria-label="Toggle Light or Dark Appearance"
+              aria-label="Toggle Appearance"
               title="Toggle Appearance"
             >
-              <svg class="icon-sun" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
-                <circle cx="8" cy="8" r="3" />
-                <path d="M8 1.75v1.5M8 12.75v1.5M1.75 8h1.5M12.75 8h1.5M3.6 3.6l1.05 1.05M11.35 11.35l1.05 1.05M12.4 3.6l-1.05 1.05M4.65 11.35L3.6 12.4" />
+              <svg class="icon-sun" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true">
+                <circle cx="8" cy="8" r="2.8" />
+                <path d="M8 1.75v1.4M8 12.85v1.4M1.75 8h1.4M12.85 8h1.4M3.6 3.6l1 1M11.4 11.4l1 1M12.4 3.6l-1 1M4.6 11.4l-1 1" />
               </svg>
-              <svg class="icon-moon" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M13.2 9.9A5.5 5.5 0 0 1 6.1 2.8a5.5 5.5 0 1 0 7.1 7.1Z" />
+              <svg class="icon-moon" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M13 9.8A5.3 5.3 0 0 1 6.2 3a5.3 5.3 0 1 0 6.8 6.8Z" />
               </svg>
             </button>
           </div>
         </div>
 
-        <!-- Inline Note Pill Switcher (inspired by Reference 1 inline pills) -->
-        <nav class="notes-pills" id="notes-pills" aria-label="Notes"></nav>
-
-        <!-- Compact expandable search bar -->
         <div class="search-bar" id="search-bar" hidden role="search">
           <input
             type="search"
             id="search-input"
             class="search-input"
-            placeholder="Find in note..."
+            placeholder="Find in note…"
             aria-label="Find in note"
             autocomplete="off"
           />
@@ -98,8 +80,7 @@
           <button type="button" class="search-nav-btn" id="search-close" title="Close Search" aria-label="Close Search">✕</button>
         </div>
 
-        <!-- Compact expandable outline popover -->
-        <div class="outline-popover" id="outline-popover" hidden role="region" aria-label="Table of Contents">
+        <div class="outline-popover" id="outline-popover" hidden role="region" aria-label="Contents">
           <div class="outline-header">
             <span>On This Page</span>
             <span class="outline-meta" id="note-stats"></span>
@@ -108,23 +89,16 @@
         </div>
       </header>
 
-      <!-- Active note reading surface -->
       <article class="note-body" id="note-body">
-        <p class="loading-status" id="loading-state">Loading note…</p>
+        <p class="loading-status">Loading…</p>
       </article>
 
-      <!-- Local file fallback (shown only when opened via file:// where fetch is blocked) -->
       <section class="local-fallback" id="local-fallback" hidden>
-        <p class="fallback-title">Opened Directly as a Local File</p>
+        <p class="fallback-title">Opened as a Local File</p>
         <p class="fallback-desc">
-          Browsers block loading local Markdown files over <code>file://</code>. Run a local server (<code>python -m http.server</code>) or choose a note file directly:
+          Run a local server (<code>python -m http.server</code>) or open a note file directly:
         </p>
-        <label class="inline-pill pill-interactive" tabindex="0">
-          <span class="pill-badge pill-badge-note" aria-hidden="true">
-            <svg width="11" height="11" viewBox="0 0 12 12" fill="none">
-              <path d="M2.5 3.5h7M2.5 6h7M2.5 8.5h4.5" stroke="#fff" stroke-width="1.35" stroke-linecap="round" />
-            </svg>
-          </span>
+        <label class="file-open-link" tabindex="0">
           <span>Open Note File…</span>
           <input type="file" id="local-file-input" accept=".md,.markdown,.txt" hidden />
         </label>
@@ -133,19 +107,13 @@
       <footer class="reader-footer">
         <span id="footer-file-name">codex</span>
         <span class="footer-sep" aria-hidden="true">·</span>
+        <span id="last-updated">Daily Notes</span>
+        <span class="footer-sep" aria-hidden="true">·</span>
         <a href="https://github.com/sohmkaviskar/codex" target="_blank" rel="noopener noreferrer">GitHub</a>
         <span class="footer-sep" aria-hidden="true">·</span>
-        <button type="button" class="footer-link-btn" id="scroll-top-btn">Back to Top</button>
+        <button type="button" class="footer-link-btn" id="scroll-top-btn">Top</button>
       </footer>
     </main>
-  </div>
-
-  <!-- Minimal floating toolbar pill at bottom (Ref 2 inspired) -->
-  <div class="floating-dock" id="floating-dock" hidden role="toolbar" aria-label="Reading Controls">
-    <button type="button" class="dock-btn" id="font-dec" title="Decrease Text Size" aria-label="Decrease Text Size">A-</button>
-    <button type="button" class="dock-btn" id="font-inc" title="Increase Text Size" aria-label="Increase Text Size">A+</button>
-    <span class="dock-divider" aria-hidden="true"></span>
-    <span class="dock-progress" id="reading-progress" aria-label="Reading Progress">0%</span>
   </div>
 
   <!-- Minimal image lightbox -->

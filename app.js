@@ -1,6 +1,5 @@
 (() => {
   const THEME_KEY = "codex-theme";
-  const FONT_KEY = "codex-font-size";
 
   const els = {
     pills: document.getElementById("notes-pills"),
@@ -21,10 +20,6 @@
     searchClose: document.getElementById("search-close"),
     localFallback: document.getElementById("local-fallback"),
     localFileInput: document.getElementById("local-file-input"),
-    floatingDock: document.getElementById("floating-dock"),
-    fontDec: document.getElementById("font-dec"),
-    fontInc: document.getElementById("font-inc"),
-    readingProgress: document.getElementById("reading-progress"),
     scrollTopBtn: document.getElementById("scroll-top-btn"),
     lightbox: document.getElementById("lightbox"),
     lightboxImg: document.getElementById("lightbox-img"),
@@ -36,7 +31,7 @@
   let searchIndex = -1;
   let renderedHeadings = [];
 
-  /* ---------- Theme & Typography ---------- */
+  /* ---------- Theme ---------- */
   function initTheme() {
     const saved = localStorage.getItem(THEME_KEY);
     if (saved === "dark" || saved === "light") {
@@ -50,10 +45,6 @@
         }
       });
     }
-    const savedSize = parseFloat(localStorage.getItem(FONT_KEY) || "16.5");
-    if (!Number.isNaN(savedSize) && savedSize >= 13 && savedSize <= 22) {
-      document.documentElement.style.setProperty("--note-font-size", `${savedSize}px`);
-    }
   }
 
   function toggleTheme() {
@@ -61,14 +52,6 @@
     const next = current === "light" ? "dark" : "light";
     document.documentElement.setAttribute("data-theme", next);
     localStorage.setItem(THEME_KEY, next);
-  }
-
-  function adjustFontSize(delta) {
-    const raw = getComputedStyle(document.documentElement).getPropertyValue("--note-font-size");
-    const cur = parseFloat(raw) || 16.5;
-    const next = Math.min(22, Math.max(13, +(cur + delta).toFixed(1)));
-    document.documentElement.style.setProperty("--note-font-size", `${next}px`);
-    localStorage.setItem(FONT_KEY, String(next));
   }
 
   /* ---------- Safe HTML & Markdown Renderer ---------- */
@@ -109,22 +92,18 @@
     for (let i = 0; i < lines.length; i++) {
       let line = lines[i];
 
-      // Preserve huge base64 image lines verbatim without heavy regexes
       if (line.includes("data:image/")) {
         out.push(line);
         continue;
       }
 
-      // Clean rich-text exported <span style="font-size: ..."> wrappers
       line = line.replace(/<\/?span\b[^>]*>/gi, "");
 
-      // Convert standalone long dash divider lines (e.g. "--------") to markdown hr
       if (/^\s*(?:#{1,6}\s*)?-{5,}\s*$/.test(line)) {
         out.push("---");
         continue;
       }
 
-      // Collapse broken trailing "**" on next line after blank line
       if (line.trim() === "**" && out.length >= 2 && out[out.length - 1].trim() === "") {
         const prev = out[out.length - 2];
         if ((prev.match(/\*\*/g) || []).length % 2 === 1) {
@@ -244,7 +223,6 @@
         continue;
       }
 
-      // Fenced code block
       const fenceMatch = trimmed.match(/^(`{3,}|~{3,})\s*([a-zA-Z0-9_+-]*)/);
       if (fenceMatch) {
         const fence = fenceMatch[1];
@@ -267,21 +245,18 @@
         continue;
       }
 
-      // Horizontal rule
       if (/^(?:---+|___+|\*\*\*+)$/.test(trimmed)) {
         html.push("<hr />");
         i++;
         continue;
       }
 
-      // Heading
       const headingMatch = line.match(/^(#{1,6})\s+(.*)$/);
       if (headingMatch) {
         const level = headingMatch[1].length;
         const text = headingMatch[2].trim();
         const plain = text.replace(/[*_`~]/g, "").replace(/<[^>]+>/g, "").trim();
 
-        // Render Obsidian/note short tag markers like "# -c-" quietly instead of huge H1s
         if (level === 1 && /^-[a-z0-9]{1,8}-$/i.test(plain)) {
           html.push(`<div class="note-tag-chip">${escapeHtml(plain.replace(/^-|-$/g, "").toUpperCase())}</div>`);
           i++;
@@ -297,7 +272,6 @@
         continue;
       }
 
-      // Blockquote
       if (trimmed.startsWith(">")) {
         const quoteLines = [];
         while (i < lines.length && lines[i].trim().startsWith(">")) {
@@ -309,7 +283,6 @@
         continue;
       }
 
-      // Table
       if (trimmed.startsWith("|") && i + 1 < lines.length && isTableSeparator(lines[i + 1])) {
         const headers = parseTableRow(line);
         const sep = parseTableRow(lines[i + 1]);
@@ -341,7 +314,6 @@
         continue;
       }
 
-      // Lists (ordered, unordered, task)
       const listMatch = line.match(/^(\s*)([-*+]|\d+\.)\s+(.*)$/);
       if (listMatch) {
         const { listHtml, nextIndex } = parseList(lines, i);
@@ -350,14 +322,12 @@
         continue;
       }
 
-      // Standalone image line
       if (trimmed.startsWith("![") && trimmed.endsWith(")")) {
         html.push(parseInline(trimmed));
         i++;
         continue;
       }
 
-      // Paragraph
       const paraLines = [];
       while (i < lines.length) {
         const cur = lines[i];
@@ -445,35 +415,22 @@
     notes.forEach((note) => {
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = "inline-pill";
+      btn.className = "note-nav-link";
       btn.dataset.notePath = note.path;
-
-      const badge = document.createElement("span");
-      badge.className = "pill-badge pill-badge-note";
-      badge.setAttribute("aria-hidden", "true");
-      badge.innerHTML =
-        `<svg width="11" height="11" viewBox="0 0 12 12" fill="none">` +
-        `<path d="M2.5 3.5h7M2.5 6h7M2.5 8.5h4.5" stroke="#fff" stroke-width="1.35" stroke-linecap="round"/>` +
-        `</svg>`;
-
-      const label = document.createElement("span");
-      label.textContent = note.label || note.path;
-
-      btn.appendChild(badge);
-      btn.appendChild(label);
+      btn.textContent = note.label || note.path;
       btn.addEventListener("click", () => loadNote(note.path, true));
       els.pills.appendChild(btn);
     });
   }
 
   function updateActivePill(path) {
-    els.pills.querySelectorAll(".inline-pill").forEach((pill) => {
-      const active = pill.dataset.notePath === path;
-      pill.classList.toggle("is-active", active);
+    els.pills.querySelectorAll(".note-nav-link").forEach((btn) => {
+      const active = btn.dataset.notePath === path;
+      btn.classList.toggle("is-active", active);
       if (active) {
-        pill.setAttribute("aria-current", "page");
+        btn.setAttribute("aria-current", "page");
       } else {
-        pill.removeAttribute("aria-current");
+        btn.removeAttribute("aria-current");
       }
     });
   }
@@ -487,12 +444,12 @@
 
   function renderOutline(headings, wordCount) {
     const mins = Math.max(1, Math.round(wordCount / 220));
-    els.noteStats.textContent = `${wordCount.toLocaleString()} words · ${mins} min read`;
+    els.noteStats.textContent = `${wordCount.toLocaleString()} words · ${mins} min`;
     els.outlineList.innerHTML = "";
     renderedHeadings = headings;
 
     if (!headings.length) {
-      els.outlineList.innerHTML = `<li class="outline-link depth-3">No headings in this note</li>`;
+      els.outlineList.innerHTML = `<li class="outline-link depth-3">No headings</li>`;
       return;
     }
     headings.forEach((h) => {
@@ -530,7 +487,6 @@
     const { html, headings } = renderMarkdown(raw);
     els.noteBody.innerHTML = html;
     els.localFallback.hidden = true;
-    els.floatingDock.hidden = false;
 
     const plainWords = raw
       .replace(/data:image\/[^\s)]+/g, "")
@@ -550,13 +506,12 @@
       const target = document.getElementById(decodeURIComponent(window.location.hash.slice(1)));
       if (target) target.scrollIntoView();
     }
-    updateProgress();
   }
 
   async function loadNote(path, pushHistory = false) {
     updateActivePill(path);
     clearSearch();
-    els.noteBody.innerHTML = `<p class="loading-status">Loading note…</p>`;
+    els.noteBody.innerHTML = `<p class="loading-status">Loading…</p>`;
 
     try {
       const res = await fetch(encodeURI(path), { cache: "no-store" });
@@ -677,17 +632,8 @@
     els.searchCount.textContent = `${searchIndex + 1} / ${searchHits.length}`;
   }
 
-  /* ---------- Reading Progress & Events ---------- */
-  function updateProgress() {
-    const doc = document.documentElement;
-    const max = doc.scrollHeight - doc.clientHeight;
-    const pct = max <= 0 ? 100 : Math.min(100, Math.max(0, Math.round((window.scrollY / max) * 100)));
-    els.readingProgress.textContent = `${pct}%`;
-  }
-
+  /* ---------- Events ---------- */
   els.themeToggle.addEventListener("click", toggleTheme);
-  els.fontDec.addEventListener("click", () => adjustFontSize(-1));
-  els.fontInc.addEventListener("click", () => adjustFontSize(1));
   els.scrollTopBtn.addEventListener("click", () => {
     const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
@@ -757,7 +703,6 @@
     }
   });
 
-  // Delegated click handlers for copy code & image zoom
   els.noteBody.addEventListener("click", async (e) => {
     const copyBtn = e.target.closest("[data-copy-code]");
     if (copyBtn) {
@@ -791,8 +736,6 @@
     reader.onload = () => displayMarkdown(String(reader.result || ""), { label: file.name, path: file.name });
     reader.readAsText(file);
   });
-
-  window.addEventListener("scroll", updateProgress, { passive: true });
 
   initTheme();
   initManifest();
