@@ -69,7 +69,7 @@ function parseInline(text) {
         const style = sizeHint && /^\d+(?:%|px)$/.test(sizeHint.trim())
           ? ` style="width:${sizeHint.trim()}"`
           : "";
-        return `<img src="${escapeHtml(safeSrc)}" alt="${escapeHtml((altText || "Note image").trim())}" loading="lazy"${style} />`;
+        return `<img src="${escapeHtml(safeSrc)}" alt="${escapeHtml((altText || "Note image").trim())}"${safeSrc.startsWith("data:") ? "" : ' loading="lazy"'}${style} />`;
       }
     }
   }
@@ -97,7 +97,7 @@ function parseInline(text) {
     const style = sizeHint && /^\d+(?:%|px)$/.test(sizeHint.trim())
       ? ` style="width:${sizeHint.trim()}"`
       : "";
-    return `<img src="${escapeHtml(safeSrc)}" alt="${escapeHtml((altText || "").trim())}" loading="lazy"${style} />`;
+    return `<img src="${escapeHtml(safeSrc)}" alt="${escapeHtml((altText || "").trim())}"${safeSrc.startsWith("data:") ? "" : ' loading="lazy"'}${style} />`;
   });
 
   work = work.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, label, href) => {
@@ -183,8 +183,11 @@ function parseList(lines, startIndex) {
 
 function makeShortNavLabel(rawTitle, index) {
   const clean = rawTitle.replace(/^Day\s+\d+\s*[—-]\s*/i, "").trim();
-  const unit = clean.match(/^Unit\s+(\d+)/i);
-  if (unit) return { id: `unit${unit[1]}`, kick: `Unit ${unit[1]}`, nav: `Unit ${unit[1]}` };
+  const unit = clean.match(/\bUnit\s+(\d+(?:\.\d+)?)/i);
+  if (unit) {
+    const num = unit[1];
+    return { id: `unit${num.replace(".", "-")}`, kick: `Unit ${num}`, nav: `Unit ${num}` };
+  }
   if (/End-of-Day Report/i.test(clean)) return { id: "report", kick: "Report", nav: "Report" };
   if (/Job Radar/i.test(clean)) return { id: "radar", kick: "Radar", nav: "Job Radar" };
   if (/^Part\s+([IVX]+)/i.test(clean)) {
@@ -252,10 +255,10 @@ function renderNoteToReader(raw, meta = {}) {
     const trimmed = line.trim();
     if (!trimmed) { i++; continue; }
 
-    // Detect exported Unit 2 bold-heading line in day 1.md ("**Unit 2: ...")
-    const unit2Match = trimmed.match(/^\*\*(Unit\s+\d+:[^*]+)\*\*\s*$/i);
+    // Detect exported Unit bold-heading or unhashed Module/Unit line ("**Unit 2: ..." or "Module 2, Unit 2.1: ...")
+    const unit2Match = trimmed.match(/^\*{0,2}((?:Module\s+\d+\s*,\s*)?Unit\s+\d+(?:\.\d+)?\s*:[^*\n]+)\*{0,2}\s*$/i);
     if (unit2Match) {
-      openSection(unit2Match[1]);
+      openSection(unit2Match[1].trim());
       i++;
       continue;
     }
