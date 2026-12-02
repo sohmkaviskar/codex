@@ -1,10 +1,21 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="light">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Codex — Notes</title>
   <meta name="description" content="Minimal single-column notes reader for Codex." />
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("codex-theme");
+        var prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+        document.documentElement.setAttribute("data-theme", saved || (prefersDark ? "dark" : "light"));
+      } catch (e) {
+        document.documentElement.setAttribute("data-theme", "light");
+      }
+    })();
+  </script>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -15,70 +26,82 @@
       <header class="reader-header">
         <div class="header-top-row">
           <div class="brand-group">
-            <!-- Minimal iridescent ring emblem inspired by reference -->
-            <span class="brand-emblem" aria-hidden="true">
-              <svg width="24" height="24" viewBox="0 0 28 28" fill="none">
-                <defs>
-                  <linearGradient id="codexRingGrad" x1="2" y1="2" x2="26" y2="26" gradientUnits="userSpaceOnUse">
-                    <stop offset="0%" stop-color="#FF9500" />
-                    <stop offset="35%" stop-color="#FF2D55" />
-                    <stop offset="70%" stop-color="#AF52DE" />
-                    <stop offset="100%" stop-color="#007AFF" />
-                  </linearGradient>
-                </defs>
-                <rect width="28" height="28" rx="7.5" fill="url(#codexRingGrad)" opacity="0.14" />
-                <circle cx="14" cy="14" r="6.5" stroke="url(#codexRingGrad)" stroke-width="1.6" />
-                <ellipse cx="14" cy="14" rx="9" ry="4.5" transform="rotate(30 14 14)" stroke="url(#codexRingGrad)" stroke-width="1.3" opacity="0.85" />
-                <ellipse cx="14" cy="14" rx="9" ry="4.5" transform="rotate(-30 14 14)" stroke="url(#codexRingGrad)" stroke-width="1.3" opacity="0.85" />
-              </svg>
-            </span>
             <div class="brand-text">
               <h1 class="site-title">Codex</h1>
               <span class="site-subtitle" id="last-updated">Daily Notes</span>
             </div>
           </div>
 
-          <div class="header-actions">
-            <button type="button" class="icon-btn" id="outline-toggle" aria-expanded="false" aria-controls="outline-popover" title="Table of contents">
-              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+          <div class="header-actions" role="toolbar" aria-label="Reader controls">
+            <button
+              type="button"
+              class="icon-btn"
+              id="outline-toggle"
+              aria-expanded="false"
+              aria-controls="outline-popover"
+              aria-label="Contents"
+              title="Contents"
+            >
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
                 <path d="M2.5 4h11M2.5 8h8M2.5 12h10" />
               </svg>
               <span>Contents</span>
             </button>
-            <button type="button" class="icon-btn" id="search-toggle" aria-expanded="false" aria-controls="search-bar" title="Find in note (Ctrl+K)">
-              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+            <button
+              type="button"
+              class="icon-btn"
+              id="search-toggle"
+              aria-expanded="false"
+              aria-controls="search-bar"
+              aria-label="Find in Note"
+              title="Find in Note (Ctrl+K)"
+            >
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
                 <circle cx="7" cy="7" r="4.75" />
                 <path d="M10.5 10.5L13.5 13.5" />
               </svg>
             </button>
-            <button type="button" class="icon-btn" id="theme-toggle" aria-label="Toggle light or dark theme" title="Toggle theme">
-              <svg class="icon-sun" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+            <button
+              type="button"
+              class="icon-btn"
+              id="theme-toggle"
+              aria-label="Toggle Light or Dark Appearance"
+              title="Toggle Appearance"
+            >
+              <svg class="icon-sun" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
                 <circle cx="8" cy="8" r="3" />
                 <path d="M8 1.75v1.5M8 12.75v1.5M1.75 8h1.5M12.75 8h1.5M3.6 3.6l1.05 1.05M11.35 11.35l1.05 1.05M12.4 3.6l-1.05 1.05M4.65 11.35L3.6 12.4" />
               </svg>
-              <svg class="icon-moon" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <svg class="icon-moon" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M13.2 9.9A5.5 5.5 0 0 1 6.1 2.8a5.5 5.5 0 1 0 7.1 7.1Z" />
               </svg>
             </button>
           </div>
         </div>
 
-        <!-- Inline Note Pill Switcher (inspired by reference Apple Notes/Transcription inline pills) -->
-        <nav class="notes-pills" id="notes-pills" aria-label="Notes files"></nav>
+        <!-- Inline Note Pill Switcher (inspired by Reference 1 inline pills) -->
+        <nav class="notes-pills" id="notes-pills" aria-label="Notes"></nav>
 
         <!-- Compact expandable search bar -->
-        <div class="search-bar" id="search-bar" hidden>
-          <input type="search" id="search-input" class="search-input" placeholder="Search in current note..." autocomplete="off" />
-          <span class="search-count" id="search-count"></span>
-          <button type="button" class="search-nav-btn" id="search-prev" title="Previous match" aria-label="Previous match">↑</button>
-          <button type="button" class="search-nav-btn" id="search-next" title="Next match" aria-label="Next match">↓</button>
-          <button type="button" class="search-nav-btn" id="search-close" title="Close search" aria-label="Close search">✕</button>
+        <div class="search-bar" id="search-bar" hidden role="search">
+          <input
+            type="search"
+            id="search-input"
+            class="search-input"
+            placeholder="Find in note..."
+            aria-label="Find in note"
+            autocomplete="off"
+          />
+          <span class="search-count" id="search-count" aria-live="polite"></span>
+          <button type="button" class="search-nav-btn" id="search-prev" title="Previous Match" aria-label="Previous Match">↑</button>
+          <button type="button" class="search-nav-btn" id="search-next" title="Next Match" aria-label="Next Match">↓</button>
+          <button type="button" class="search-nav-btn" id="search-close" title="Close Search" aria-label="Close Search">✕</button>
         </div>
 
         <!-- Compact expandable outline popover -->
-        <div class="outline-popover" id="outline-popover" hidden>
+        <div class="outline-popover" id="outline-popover" hidden role="region" aria-label="Table of Contents">
           <div class="outline-header">
-            <span>Jump to section</span>
+            <span>On This Page</span>
             <span class="outline-meta" id="note-stats"></span>
           </div>
           <ul class="outline-list" id="outline-list"></ul>
@@ -87,51 +110,47 @@
 
       <!-- Active note reading surface -->
       <article class="note-body" id="note-body">
-        <div class="loading-state" id="loading-state">
-          <div class="skeleton-line wide"></div>
-          <div class="skeleton-line"></div>
-          <div class="skeleton-line short"></div>
-        </div>
+        <p class="loading-status" id="loading-state">Loading note…</p>
       </article>
 
       <!-- Local file fallback (shown only when opened via file:// where fetch is blocked) -->
       <section class="local-fallback" id="local-fallback" hidden>
-        <p class="fallback-title">Opened directly as a local file</p>
+        <p class="fallback-title">Opened Directly as a Local File</p>
         <p class="fallback-desc">
-          Browsers block loading local Markdown files over <code>file://</code>. Run a local server (<code>python -m http.server</code>) or open a note file directly below:
+          Browsers block loading local Markdown files over <code>file://</code>. Run a local server (<code>python -m http.server</code>) or choose a note file directly:
         </p>
-        <label class="inline-pill pill-interactive">
+        <label class="inline-pill pill-interactive" tabindex="0">
           <span class="pill-badge pill-badge-note" aria-hidden="true">
             <svg width="11" height="11" viewBox="0 0 12 12" fill="none">
-              <path d="M2.5 3.5h7M2.5 6h7M2.5 8.5h4.5" stroke="#fff" stroke-width="1.3" stroke-linecap="round" />
+              <path d="M2.5 3.5h7M2.5 6h7M2.5 8.5h4.5" stroke="#fff" stroke-width="1.35" stroke-linecap="round" />
             </svg>
           </span>
-          <span>Open .md file</span>
+          <span>Open Note File…</span>
           <input type="file" id="local-file-input" accept=".md,.markdown,.txt" hidden />
         </label>
       </section>
 
       <footer class="reader-footer">
         <span id="footer-file-name">codex</span>
-        <span class="footer-sep">·</span>
+        <span class="footer-sep" aria-hidden="true">·</span>
         <a href="https://github.com/sohmkaviskar/codex" target="_blank" rel="noopener noreferrer">GitHub</a>
-        <span class="footer-sep">·</span>
-        <button type="button" class="footer-link-btn" id="scroll-top-btn">Back to top</button>
+        <span class="footer-sep" aria-hidden="true">·</span>
+        <button type="button" class="footer-link-btn" id="scroll-top-btn">Back to Top</button>
       </footer>
     </main>
   </div>
 
-  <!-- Minimal floating toolbar pill at bottom (inspired by reference #2) -->
-  <div class="floating-dock" id="floating-dock" hidden>
-    <button type="button" class="dock-btn" id="font-dec" title="Smaller text" aria-label="Decrease font size">A-</button>
-    <button type="button" class="dock-btn" id="font-inc" title="Larger text" aria-label="Increase font size">A+</button>
+  <!-- Minimal floating toolbar pill at bottom (Ref 2 inspired) -->
+  <div class="floating-dock" id="floating-dock" hidden role="toolbar" aria-label="Reading Controls">
+    <button type="button" class="dock-btn" id="font-dec" title="Decrease Text Size" aria-label="Decrease Text Size">A-</button>
+    <button type="button" class="dock-btn" id="font-inc" title="Increase Text Size" aria-label="Increase Text Size">A+</button>
     <span class="dock-divider" aria-hidden="true"></span>
-    <span class="dock-progress" id="reading-progress">0%</span>
+    <span class="dock-progress" id="reading-progress" aria-label="Reading Progress">0%</span>
   </div>
 
   <!-- Minimal image lightbox -->
-  <div class="lightbox" id="lightbox" hidden role="dialog" aria-modal="true" aria-label="Expanded note image">
-    <button type="button" class="lightbox-close" id="lightbox-close" aria-label="Close image">✕</button>
+  <div class="lightbox" id="lightbox" hidden role="dialog" aria-modal="true" aria-label="Expanded Note Image">
+    <button type="button" class="lightbox-close" id="lightbox-close" aria-label="Close Image">✕</button>
     <img id="lightbox-img" src="" alt="" />
   </div>
 

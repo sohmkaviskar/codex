@@ -32,15 +32,23 @@
   };
 
   let manifest = null;
-  let activeNotePath = null;
   let searchHits = [];
   let searchIndex = -1;
+  let renderedHeadings = [];
 
   /* ---------- Theme & Typography ---------- */
   function initTheme() {
     const saved = localStorage.getItem(THEME_KEY);
     if (saved === "dark" || saved === "light") {
       document.documentElement.setAttribute("data-theme", saved);
+    } else if (window.matchMedia) {
+      const mq = window.matchMedia("(prefers-color-scheme: dark)");
+      document.documentElement.setAttribute("data-theme", mq.matches ? "dark" : "light");
+      mq.addEventListener("change", (e) => {
+        if (!localStorage.getItem(THEME_KEY)) {
+          document.documentElement.setAttribute("data-theme", e.matches ? "dark" : "light");
+        }
+      });
     }
     const savedSize = parseFloat(localStorage.getItem(FONT_KEY) || "16.5");
     if (!Number.isNaN(savedSize) && savedSize >= 13 && savedSize <= 22) {
@@ -116,7 +124,7 @@
         continue;
       }
 
-      // Collapse broken trailing "**" on next line after blank line (e.g. line 15-17 of day 1.md)
+      // Collapse broken trailing "**" on next line after blank line
       if (line.trim() === "**" && out.length >= 2 && out[out.length - 1].trim() === "") {
         const prev = out[out.length - 2];
         if ((prev.match(/\*\*/g) || []).length % 2 === 1) {
@@ -134,7 +142,6 @@
 
   function parseInline(text) {
     if (!text) return "";
-    // Handle standalone markdown image on a line quickly (important for multi-MB base64 strings)
     const trimmed = text.trim();
     if (trimmed.startsWith("![") && trimmed.endsWith(")")) {
       const mid = trimmed.indexOf("](");
@@ -152,7 +159,6 @@
       }
     }
 
-    // Extract inline code spans first so formatting inside them is untouched
     const codeTokens = [];
     let work = text.replace(/`([^`]+)`/g, (_, code) => {
       const idx = codeTokens.length;
@@ -160,9 +166,8 @@
       return `\u0000CODE${idx}\u0000`;
     });
 
-    // Preserve safe inline <u>...</u> and <br> tags before escaping
     const tagTokens = [];
-    work = work.replace(/<(\/?u|br\s*\/?)>/gi, (match, tag) => {
+    work = work.replace(/<(\/?u|br\s*\/?)>/gi, (_, tag) => {
       const idx = tagTokens.length;
       const clean = tag.toLowerCase().startsWith("br") ? "<br />" : `<${tag.toLowerCase()}>`;
       tagTokens.push(clean);
@@ -171,7 +176,6 @@
 
     work = escapeHtml(work);
 
-    // Inline images ![alt](url)
     work = work.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_, alt, src) => {
       const safeSrc = sanitizeUrl(src);
       if (!safeSrc) return escapeHtml(alt);
@@ -182,7 +186,6 @@
       return `<img src="${escapeHtml(safeSrc)}" alt="${escapeHtml((altText || "").trim())}" loading="lazy"${widthStyle} />`;
     });
 
-    // Links [label](url)
     work = work.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, label, href) => {
       const safeHref = sanitizeUrl(href);
       if (!safeHref) return label;
@@ -190,14 +193,12 @@
       return `<a href="${escapeHtml(safeHref)}"${external}>${label}</a>`;
     });
 
-    // Bold, italic, strikethrough
     work = work.replace(/\*\*([^*]+?)\*\*/g, "<strong>$1</strong>");
     work = work.replace(/__([^_]+?)__/g, "<strong>$1</strong>");
     work = work.replace(/\*([^*\n]+?)\*/g, "<em>$1</em>");
     work = work.replace(/(^|[\s(])_([^_\n]+?)_(?=[\s).,!?:;]|$)/g, "$1<em>$2</em>");
     work = work.replace(/~~([^~]+?)~~/g, "<del>$1</del>");
 
-    // Restore tokens
     work = work.replace(/\u0000TAG(\d+)\u0000/g, (_, i) => tagTokens[Number(i)]);
     work = work.replace(/\u0000CODE(\d+)\u0000/g, (_, i) => codeTokens[Number(i)]);
     return work;
@@ -254,7 +255,7 @@
           codeLines.push(lines[i]);
           i++;
         }
-        i++; // skip closing fence
+        i++;
         const codeText = escapeHtml(codeLines.join("\n"));
         html.push(
           `<div class="code-block-wrap">` +
@@ -279,8 +280,16 @@
         const level = headingMatch[1].length;
         const text = headingMatch[2].trim();
         const plain = text.replace(/[*_`~]/g, "").replace(/<[^>]+>/g, "").trim();
+
+        // Render Obsidian/note short tag markers like "# -c-" quietly instead of huge H1s
+        if (level === 1 && /^-[a-z0-9]{1,8}-$/i.test(plain)) {
+          html.push(`<div class="note-tag-chip">${escapeHtml(plain.replace(/^-|-$/g, "").toUpperCase())}</div>`);
+          i++;
+          continue;
+        }
+
         const id = slugify(plain, slugCounts);
-        if (level <= 3 && plain && plain !== "-c-") {
+        if (level <= 3 && plain) {
           headings.push({ level, text: plain, id });
         }
         html.push(`<h${level} id="${escapeHtml(id)}">${parseInline(text)}</h${level}>`);
@@ -291,8 +300,7 @@
       // Blockquote
       if (trimmed.startsWith(">")) {
         const quoteLines = [];
-        while (i < lines.length && (lines[i].trim().startsWith(">") || (lines[i].trim() !== "" && quoteLines.length > 0 && !lines[i].trim().startsWith("#")))) {
-          if (!lines[i].trim().startsWith(">")) break;
+        while (i < lines.length && lines[i].trim().startsWith(">")) {
           quoteLines.push(lines[i].replace(/^\s*>\s?/, ""));
           i++;
         }
@@ -382,7 +390,6 @@
     while (i < lines.length) {
       const line = lines[i];
       if (!line.trim()) {
-        // Check if list continues at same indent after blank line
         if (i + 1 < lines.length && lines[i + 1].match(/^(\s*)([-*+]|\d+\.)\s+/)) {
           i++;
           continue;
@@ -399,7 +406,6 @@
       if (indent < baseIndent) break;
       if (indent > baseIndent) {
         const nested = parseList(lines, i);
-        // Append nested list inside previous <li>
         if (html.endsWith("</li>")) {
           html = html.slice(0, -5) + nested.listHtml + "</li>";
         } else {
@@ -414,7 +420,6 @@
       const taskMatch = content.match(/^\[( |x|X)\]\s+(.*)$/);
       i++;
 
-      // Continuation indented lines for this item
       while (i < lines.length && lines[i].trim() && !lines[i].match(/^(\s*)([-*+]|\d+\.)\s+/) && !lines[i].trim().startsWith("#")) {
         const contIndent = lines[i].match(/^(\s*)/)[1].length;
         if (contIndent <= baseIndent) break;
@@ -424,7 +429,7 @@
 
       if (taskMatch) {
         const checked = taskMatch[1].toLowerCase() === "x" ? " checked" : "";
-        html += `<li class="task-item"><input type="checkbox" disabled${checked} /><span>${parseInline(taskMatch[2])}</span></li>`;
+        html += `<li class="task-item"><input type="checkbox" disabled${checked} aria-label="Task item" /><span>${parseInline(taskMatch[2])}</span></li>`;
       } else {
         html += `<li>${parseInline(content)}</li>`;
       }
@@ -437,14 +442,14 @@
   /* ---------- UI & Note Loading ---------- */
   function renderPills(notes) {
     els.pills.innerHTML = "";
-    notes.forEach((note, idx) => {
+    notes.forEach((note) => {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "inline-pill";
       btn.dataset.notePath = note.path;
 
       const badge = document.createElement("span");
-      badge.className = idx % 2 === 0 ? "pill-badge pill-badge-note" : "pill-badge pill-badge-alt";
+      badge.className = "pill-badge pill-badge-note";
       badge.setAttribute("aria-hidden", "true");
       badge.innerHTML =
         `<svg width="11" height="11" viewBox="0 0 12 12" fill="none">` +
@@ -463,14 +468,29 @@
 
   function updateActivePill(path) {
     els.pills.querySelectorAll(".inline-pill").forEach((pill) => {
-      pill.classList.toggle("is-active", pill.dataset.notePath === path);
+      const active = pill.dataset.notePath === path;
+      pill.classList.toggle("is-active", active);
+      if (active) {
+        pill.setAttribute("aria-current", "page");
+      } else {
+        pill.removeAttribute("aria-current");
+      }
     });
+  }
+
+  function closeOutline(restoreFocus = false) {
+    if (els.outlinePopover.hidden) return;
+    els.outlinePopover.hidden = true;
+    els.outlineToggle.setAttribute("aria-expanded", "false");
+    if (restoreFocus) els.outlineToggle.focus();
   }
 
   function renderOutline(headings, wordCount) {
     const mins = Math.max(1, Math.round(wordCount / 220));
     els.noteStats.textContent = `${wordCount.toLocaleString()} words · ${mins} min read`;
     els.outlineList.innerHTML = "";
+    renderedHeadings = headings;
+
     if (!headings.length) {
       els.outlineList.innerHTML = `<li class="outline-link depth-3">No headings in this note</li>`;
       return;
@@ -480,13 +500,29 @@
       const a = document.createElement("a");
       a.className = `outline-link depth-${h.level}`;
       a.href = `#${h.id}`;
+      a.dataset.headingId = h.id;
       a.textContent = h.text;
-      a.addEventListener("click", () => {
-        els.outlinePopover.hidden = true;
-        els.outlineToggle.setAttribute("aria-expanded", "false");
-      });
+      a.addEventListener("click", () => closeOutline(false));
       li.appendChild(a);
       els.outlineList.appendChild(li);
+    });
+  }
+
+  function updateActiveOutlineItem() {
+    if (!renderedHeadings.length || els.outlinePopover.hidden) return;
+    let currentId = renderedHeadings[0].id;
+    for (const h of renderedHeadings) {
+      const el = document.getElementById(h.id);
+      if (el && el.getBoundingClientRect().top <= 120) {
+        currentId = h.id;
+      }
+    }
+    els.outlineList.querySelectorAll(".outline-link").forEach((link) => {
+      if (link.dataset.headingId === currentId) {
+        link.setAttribute("aria-current", "location");
+      } else {
+        link.removeAttribute("aria-current");
+      }
     });
   }
 
@@ -518,11 +554,9 @@
   }
 
   async function loadNote(path, pushHistory = false) {
-    activeNotePath = path;
     updateActivePill(path);
     clearSearch();
-    els.noteBody.innerHTML =
-      `<div class="loading-state"><div class="skeleton-line wide"></div><div class="skeleton-line"></div><div class="skeleton-line short"></div></div>`;
+    els.noteBody.innerHTML = `<p class="loading-status">Loading note…</p>`;
 
     try {
       const res = await fetch(encodeURI(path), { cache: "no-store" });
@@ -570,7 +604,6 @@
       const initial = notes.find((n) => n.path === requested) || notes[0];
       await loadNote(initial.path, false);
     } catch {
-      // Fallback to day 1.md if manifest is missing
       await loadNote("day 1.md", false);
     }
   }
@@ -639,7 +672,8 @@
     searchIndex = (index + searchHits.length) % searchHits.length;
     const hit = searchHits[searchIndex];
     hit.classList.add("is-current");
-    hit.scrollIntoView({ block: "center", behavior: "smooth" });
+    const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    hit.scrollIntoView({ block: "center", behavior: reduced ? "auto" : "smooth" });
     els.searchCount.textContent = `${searchIndex + 1} / ${searchHits.length}`;
   }
 
@@ -654,12 +688,16 @@
   els.themeToggle.addEventListener("click", toggleTheme);
   els.fontDec.addEventListener("click", () => adjustFontSize(-1));
   els.fontInc.addEventListener("click", () => adjustFontSize(1));
-  els.scrollTopBtn.addEventListener("click", () => window.scrollTo({ top: 0, behavior: "smooth" }));
+  els.scrollTopBtn.addEventListener("click", () => {
+    const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
+  });
 
   els.outlineToggle.addEventListener("click", () => {
     const open = els.outlinePopover.hidden;
     els.outlinePopover.hidden = !open;
     els.outlineToggle.setAttribute("aria-expanded", String(open));
+    if (open) updateActiveOutlineItem();
   });
 
   els.searchToggle.addEventListener("click", () => {
@@ -679,6 +717,7 @@
     els.searchToggle.setAttribute("aria-expanded", "false");
     clearSearch();
     els.searchInput.value = "";
+    els.searchToggle.focus();
   });
 
   els.searchInput.addEventListener("input", () => runSearch(els.searchInput.value));
@@ -699,8 +738,22 @@
       els.searchBar.hidden = false;
       els.searchToggle.setAttribute("aria-expanded", "true");
       els.searchInput.focus();
-    } else if (e.key === "Escape" && !els.lightbox.hidden) {
-      els.lightbox.hidden = true;
+    } else if (e.key === "Escape") {
+      if (!els.lightbox.hidden) {
+        els.lightbox.hidden = true;
+      } else if (!els.outlinePopover.hidden) {
+        closeOutline(true);
+      }
+    }
+  });
+
+  document.addEventListener("click", (e) => {
+    if (
+      !els.outlinePopover.hidden &&
+      !els.outlinePopover.contains(e.target) &&
+      !els.outlineToggle.contains(e.target)
+    ) {
+      closeOutline(false);
     }
   });
 
@@ -722,6 +775,7 @@
       els.lightboxImg.src = e.target.src;
       els.lightboxImg.alt = e.target.alt || "";
       els.lightbox.hidden = false;
+      els.lightboxClose.focus();
     }
   });
 
