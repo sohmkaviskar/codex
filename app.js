@@ -1,6 +1,9 @@
 const $ = (s, e = document) => [...e.querySelectorAll(s)];
 const appScript = document.querySelector('script[src*="app.js"]');
 const APP_BASE = appScript ? new URL(".", appScript.src).pathname : "/";
+const REDUCED_MOTION = () => window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+let activeNoteSlug = "day1";
 
 /* ============ Markdown -> Focus-Reading Sections Renderer ============ */
 function escapeHtml(str) {
@@ -80,7 +83,13 @@ function parseInline(text) {
   }
 
   const codeTokens = [];
-  let work = text.replace(/`([^`]+)`/g, (_, code) => {
+  // Double backticks (e.g. `` ` ``) before single backticks
+  let work = text.replace(/``\s*([^`]+?|`)\s*``/g, (_, code) => {
+    const idx = codeTokens.length;
+    codeTokens.push(`<code>${escapeHtml(code)}</code>`);
+    return `\u0000CODE${idx}\u0000`;
+  });
+  work = work.replace(/`([^`]+)`/g, (_, code) => {
     const idx = codeTokens.length;
     codeTokens.push(`<code>${escapeHtml(code)}</code>`);
     return `\u0000CODE${idx}\u0000`;
@@ -135,7 +144,25 @@ function isTableSeparator(line) {
   return cells.length > 0 && cells.every((c) => /^:?-{2,}:?$/.test(c));
 }
 
-function parseList(lines, startIndex) {
+function getSavedChecks(slug) {
+  try {
+    return JSON.parse(localStorage.getItem("codex-checks:" + slug) || "{}");
+  } catch {
+    return {};
+  }
+}
+
+function saveCheckState(slug, id, checked) {
+  try {
+    const data = getSavedChecks(slug);
+    data[id] = checked;
+    localStorage.setItem("codex-checks:" + slug, JSON.stringify(data));
+  } catch {
+    // ignore quota errors
+  }
+}
+
+function parseList(lines, startIndex, checkState) {
   const firstMatch = lines[startIndex].match(/^(\s*)([-*+]|\d+\.)\s+(.*)$/);
   const baseIndent = firstMatch[1].length;
   const isOrdered = /^\d+\./.test(firstMatch[2]);
@@ -158,7 +185,7 @@ function parseList(lines, startIndex) {
     const itemOrdered = /^\d+\./.test(m[2]);
     if (indent < baseIndent) break;
     if (indent > baseIndent) {
-      const nested = parseList(lines, i);
+      const nested = parseList(lines, i, checkState);
       if (html.endsWith("</li>")) html = html.slice(0, -5) + nested.listHtml.replace(`class="b"`, "") + "</li>";
       else html += nested.listHtml;
       i = nested.nextIndex;
@@ -176,8 +203,16 @@ function parseList(lines, startIndex) {
       i++;
     }
     if (taskMatch) {
-      const box = taskMatch[1].toLowerCase() === "x" ? "☑" : "☐";
-      html += `<li>${box} ${parseInline(taskMatch[2])}</li>`;
+      const chkId = `t${checkState.idx++}`;
+      const defaultChecked = taskMatch[1].toLowerCase() === "x";
+      const isChecked = Object.prototype.hasOwnProperty.call(checkState.saved, chkId)
+        ? Boolean(checkState.saved[chkId])
+        : defaultChecked;
+      html +=
+        `<li class="task-li${isChecked ? " done" : ""}">` +
+        `<button type="button" class="task-chk" role="checkbox" aria-checked="${isChecked}" data-chk="${chkId}" aria-label="Toggle task">` +
+        `<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.2 6.3 4.8 9 9.8 3.2"/></svg>` +
+        `</button><span>${parseInline(taskMatch[2])}</span></li>`;
     } else {
       html += `<li>${parseInline(content)}</li>`;
     }
@@ -207,6 +242,8 @@ function makeShortNavLabel(rawTitle, index) {
 }
 
 function renderNoteToReader(raw, meta = {}) {
+  activeNoteSlug = meta.slug || "day1";
+  const checkState = { idx: 0, saved: getSavedChecks(activeNoteSlug) };
   const lines = preprocessMarkdown(raw);
   let eyebrow = meta.updated || "Notes";
   let startIdx = 0;
@@ -226,10 +263,16 @@ function renderNoteToReader(raw, meta = {}) {
     break;
   }
 
+  const hero = document.getElementById("hero");
   document.getElementById("hero-eyebrow").textContent = eyebrow;
   const label = meta.label || "Day 1";
   document.getElementById("hero-title").innerHTML = `${escapeHtml(label)}.<br>Notes.`;
   document.title = `${label} — Read`;
+
+  // Trigger hero staggered entrance animation
+  hero.classList.remove("hero-in");
+  void hero.offsetWidth;
+  hero.classList.add("hero-in");
 
   const sections = [];
   let current = null;
@@ -277,7 +320,12 @@ function renderNoteToReader(raw, meta = {}) {
         i++;
       }
       i++;
-      current.parts.push(`<pre class="b"><code>${escapeHtml(codeLines.join("\n"))}</code></pre>`);
+      current.parts.push(
+        `<div class="pre-wrap b">` +
+        `<button type="button" class="pre-copy">Copy</button>` +
+        `<pre><code>${escapeHtml(codeLines.join("\n"))}</code></pre>` +
+        `</div>`
+      );
       continue;
     }
 
@@ -335,7 +383,7 @@ function renderNoteToReader(raw, meta = {}) {
 
     if (line.match(/^(\s*)([-*+]|\d+\.)\s+(.*)$/)) {
       ensureSection();
-      const { listHtml, nextIndex } = parseList(lines, i);
+      const { listHtml, nextIndex } = parseList(lines, i, checkState);
       current.parts.push(listHtml);
       i = nextIndex;
       continue;
@@ -383,7 +431,7 @@ function renderNoteToReader(raw, meta = {}) {
       e.preventDefault();
       const target = document.getElementById(a.dataset.sec);
       if (target) {
-        target.scrollIntoView({ behavior: "smooth" });
+        target.scrollIntoView({ behavior: REDUCED_MOTION() ? "auto" : "smooth" });
         history.replaceState(history.state, "", window.location.pathname + "#" + a.dataset.sec);
       }
     });
@@ -392,9 +440,58 @@ function renderNoteToReader(raw, meta = {}) {
   refreshFocusBlocks();
 }
 
-/* ============ Focus Reading ============ */
+/* ============ Delegated Interactive Checklists & Code Copy ============ */
+document.getElementById("note-sections").addEventListener("click", async (e) => {
+  const chk = e.target.closest(".task-chk");
+  if (chk) {
+    e.stopPropagation();
+    const next = chk.getAttribute("aria-checked") !== "true";
+    chk.setAttribute("aria-checked", String(next));
+    chk.closest(".task-li")?.classList.toggle("done", next);
+    chk.classList.remove("pop");
+    void chk.offsetWidth;
+    chk.classList.add("pop");
+    setTimeout(() => chk.classList.remove("pop"), 220);
+    if (chk.dataset.chk) saveCheckState(activeNoteSlug, chk.dataset.chk, next);
+    return;
+  }
+
+  const copyBtn = e.target.closest(".pre-copy");
+  if (copyBtn) {
+    e.stopPropagation();
+    const code = copyBtn.closest(".pre-wrap")?.querySelector("pre code")?.textContent || "";
+    try {
+      await navigator.clipboard.writeText(code);
+      copyBtn.textContent = "Copied ✓";
+      copyBtn.classList.add("copied");
+      setTimeout(() => {
+        copyBtn.textContent = "Copy";
+        copyBtn.classList.remove("copied");
+      }, 1500);
+    } catch {
+      toast("Copy not available");
+    }
+  }
+});
+
+/* ============ Focus Reading + Gliding Nav Indicator ============ */
 let bl = [];
 let tk = 0;
+const navEl = document.getElementById("nav");
+const navInd = document.getElementById("nav-ind");
+
+function updateNavIndicator() {
+  const active = $("#nav a.on")[0];
+  if (!active || !navInd) {
+    if (navInd) navInd.classList.remove("s");
+    return;
+  }
+  const left = active.offsetLeft + 4;
+  const width = Math.max(8, active.offsetWidth - 8);
+  navInd.style.transform = `translateX(${left}px) scaleX(${width / 10})`;
+  navInd.classList.add("s");
+}
+
 function refreshFocusBlocks() {
   bl = $(".b");
   bl.forEach((e) => {
@@ -425,34 +522,41 @@ function focus() {
     if (s.getBoundingClientRect().top < innerHeight * 0.4) cur = s.id;
   });
   $("#nav a").forEach((a) => a.classList.toggle("on", a.getAttribute("href") === "#" + cur));
+  updateNavIndicator();
 }
 
 addEventListener("scroll", () => { tk || (tk = requestAnimationFrame(focus)); }, { passive: true });
 addEventListener("resize", focus);
+if (navEl) navEl.addEventListener("scroll", updateNavIndicator, { passive: true });
 
-/* ============ Selection Popover ============ */
+/* ============ Selection Popover (Staggered Dots + Highlight Sweep) ============ */
 const cols = ["#ffc83d", "#98989f", "#ff5a6a", "#a855f7", "#22d3ee", "#6366f1", "#f472b6", "#34d399", "#ff9f43", "#60a5fa"];
 const pop = $("#pop")[0];
 const g = $(".g", pop)[0];
 let rng = null;
 
-cols.forEach((c) => {
+cols.forEach((c, idx) => {
   const i = document.createElement("i");
   i.style.background = c;
+  i.style.setProperty("--i", idx);
   i.onmousedown = (e) => e.preventDefault();
   i.onclick = () => {
     if (!rng) return;
+    let m;
     try {
-      const m = document.createElement("mark");
+      m = document.createElement("mark");
+      m.className = "flash";
       m.style.background = c + "66";
       rng.surroundContents(m);
     } catch (_) {
       const f = rng.extractContents();
-      const m = document.createElement("mark");
+      m = document.createElement("mark");
+      m.className = "flash";
       m.style.background = c + "66";
       m.appendChild(f);
       rng.insertNode(m);
     }
+    setTimeout(() => m && m.classList.remove("flash"), 420);
     getSelection().removeAllRanges();
     hide();
   };
@@ -503,7 +607,7 @@ $("#rm")[0].onclick = () => {
   getSelection().removeAllRanges();
 };
 
-/* ============ Theme & Apple Books Aa Panel ============ */
+/* ============ Theme & Apple Books Aa Panel (Sliding Track) ============ */
 let currentMode = matchMedia("(prefers-color-scheme:dark)").matches ? "dark" : "light";
 let currentTheme = "original";
 const fonts = [
@@ -534,6 +638,7 @@ $("#th")[0].onclick = () => applyTheme(currentTheme, currentMode === "dark" ? "l
 
 (function initAaPanel() {
   const btn = document.getElementById("adj-btn");
+  const btnLbl = btn.querySelector(".adj-lbl");
   const panel = document.getElementById("adj-panel");
   const briSl = document.getElementById("ab-bri-sl");
   const lhSl = document.getElementById("ab-lh-sl");
@@ -545,6 +650,13 @@ $("#th")[0].onclick = () => applyTheme(currentTheme, currentMode === "dark" ? "l
   const fontLbl = document.getElementById("ab-font-lbl");
   let scale = 100;
 
+  function setPanelOpen(open) {
+    panel.classList.toggle("open", open);
+    btn.classList.toggle("is-open", open);
+    btnLbl.textContent = open ? "✕" : "Aa";
+    if (!open) setTimeout(() => { if (!panel.classList.contains("open")) panel.classList.remove("cust"); }, 220);
+  }
+
   function updateScale(next) {
     scale = Math.min(145, Math.max(80, next));
     document.documentElement.style.setProperty("--fs", "calc(clamp(18px, 4.4vw, 21px) * " + scale / 100 + ")");
@@ -553,10 +665,10 @@ $("#th")[0].onclick = () => applyTheme(currentTheme, currentMode === "dark" ? "l
 
   btn.onclick = (e) => {
     e.stopPropagation();
-    panel.classList.toggle("open");
+    setPanelOpen(!panel.classList.contains("open"));
   };
   panel.onclick = (e) => e.stopPropagation();
-  document.addEventListener("click", () => panel.classList.remove("open"));
+  document.addEventListener("click", () => setPanelOpen(false));
 
   document.getElementById("sz-dec").onclick = () => updateScale(scale - 8);
   document.getElementById("sz-inc").onclick = () => updateScale(scale + 8);
@@ -612,7 +724,7 @@ $("#th")[0].onclick = () => applyTheme(currentTheme, currentMode === "dark" ? "l
   applyTheme("original", currentMode);
 })();
 
-/* ============ Image Viewer (pinch / double-tap / wheel zoom) ============ */
+/* ============ Shared-Element (FLIP) Image Viewer ============ */
 (function initLightbox() {
   const lb = document.createElement("div");
   lb.id = "lb";
@@ -621,22 +733,70 @@ $("#th")[0].onclick = () => applyTheme(currentTheme, currentMode === "dark" ? "l
   document.body.appendChild(lb);
 
   let z = 1, x = 0, y = 0, pts = new Map(), d0 = 0, z0 = 1, moved = false, sx = 0, sy = 0, lastTap = 0;
+  let sourceEl = null;
+
   const apply = () => {
     lb.style.setProperty("--z", z);
     lb.style.setProperty("--x", x / z + "px");
     lb.style.setProperty("--y", y / z + "px");
   };
   const reset = () => { z = 1; x = y = 0; apply(); };
-  function open(src, alt) {
-    im.src = src; im.alt = alt || ""; reset();
-    lb.classList.remove("d"); lb.classList.add("s");
+
+  function computeFlipDelta(el) {
+    if (!el || REDUCED_MOTION()) return { fx: 0, fy: 0, fs: 1 };
+    const from = el.getBoundingClientRect();
+    const to = im.getBoundingClientRect();
+    if (!from.width || !to.width) return { fx: 0, fy: 0, fs: 0.92 };
+    return {
+      fx: from.left + from.width / 2 - (to.left + to.width / 2),
+      fy: from.top + from.height / 2 - (to.top + to.height / 2),
+      fs: Math.max(0.2, Math.min(1, from.width / to.width)),
+    };
+  }
+
+  function open(el) {
+    sourceEl = el;
+    im.src = el.currentSrc || el.src;
+    im.alt = el.alt || "";
+    reset();
+
+    if (REDUCED_MOTION()) {
+      lb.classList.remove("d");
+      lb.classList.add("s");
+      document.documentElement.style.overflow = "hidden";
+      return;
+    }
+
+    lb.classList.add("d");
+    lb.style.visibility = "visible";
+    const { fx, fy, fs } = computeFlipDelta(el);
+    lb.style.setProperty("--fx", `${fx}px`);
+    lb.style.setProperty("--fy", `${fy}px`);
+    lb.style.setProperty("--fs-lb", String(fs));
+    void lb.offsetWidth;
+
+    lb.classList.remove("d");
+    lb.style.visibility = "";
+    lb.classList.add("s");
     document.documentElement.style.overflow = "hidden";
   }
-  function close() { lb.classList.remove("s"); document.documentElement.style.overflow = ""; }
+
+  function close() {
+    if (!lb.classList.contains("s")) return;
+    if (sourceEl && !REDUCED_MOTION()) {
+      z = 1; x = y = 0;
+      const { fx, fy, fs } = computeFlipDelta(sourceEl);
+      lb.style.setProperty("--fx", `${fx}px`);
+      lb.style.setProperty("--fy", `${fy}px`);
+      lb.style.setProperty("--fs-lb", String(fs));
+    }
+    lb.classList.remove("s");
+    document.documentElement.style.overflow = "";
+  }
 
   document.addEventListener("click", (e) => {
     const t = e.target;
-    if (t.tagName === "IMG" && t.closest("main")) { e.stopPropagation(); open(t.currentSrc || t.src, t.alt); }
+    if (t.tagName === "IMG" && t.closest("main")) { e.stopPropagation(); open(t); }
   }, true);
   addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
   lb.addEventListener("pointerdown", (e) => {
@@ -683,6 +843,7 @@ $("#th")[0].onclick = () => applyTheme(currentTheme, currentMode === "dark" ? "l
 
   const noteCache = new Map();
   let threeStarted = false;
+  let startRenderLoop = null;
 
   function normalizeKey(str) {
     return String(str || "").toLowerCase().replace(/\.md$/i, "").replace(/[^a-z0-9]+/g, "");
@@ -716,7 +877,6 @@ $("#th")[0].onclick = () => applyTheme(currentTheme, currentMode === "dark" ? "l
 
   const initialSlug = getRequestedSlug();
   if (initialSlug) {
-    // Immediately reveal reader shell on direct /day1 links without waiting for 3D Library
     lib.classList.add("out");
     B.classList.remove("lib-on");
   }
@@ -745,6 +905,8 @@ $("#th")[0].onclick = () => applyTheme(currentTheme, currentMode === "dark" ? "l
       s.dataset.title = n;
       s._meta = meta;
       s._hue = hue;
+      s._hx = 0;
+      s._hy = 0;
       s.innerHTML = `<div class="bkh"></div><div class="nm">${escapeHtml(n)}</div>`;
       s.onclick = (e) => {
         e.stopPropagation();
@@ -758,7 +920,17 @@ $("#th")[0].onclick = () => applyTheme(currentTheme, currentMode === "dark" ? "l
         s._hov = 1;
         if (ok && meta && meta.path) fetchNoteCached(meta).catch(() => {});
       };
-      s.onpointerleave = () => (s._hov = 0);
+      s.onpointermove = (e) => {
+        if (!s._hov) return;
+        const r = s.getBoundingClientRect();
+        s._hx = (e.clientX - (r.left + r.width / 2)) / Math.max(1, r.width);
+        s._hy = (e.clientY - (r.top + r.height / 2)) / Math.max(1, r.height);
+      };
+      s.onpointerleave = () => {
+        s._hov = 0;
+        s._hx = 0;
+        s._hy = 0;
+      };
       shelf.appendChild(s);
       slots.push(s);
     });
@@ -768,6 +940,7 @@ $("#th")[0].onclick = () => applyTheme(currentTheme, currentMode === "dark" ? "l
     s.classList.remove("no");
     void s.offsetWidth;
     s.classList.add("no");
+    s._noT = performance.now();
     toast("Not added yet");
   }
 
@@ -862,6 +1035,7 @@ $("#th")[0].onclick = () => applyTheme(currentTheme, currentMode === "dark" ? "l
     bkTitle.classList.remove("s");
     s.style.transform = `translate(${tx}px,${ty}px) scale(${sc.toFixed(3)})`;
 
+    const delay = REDUCED_MOTION() ? 60 : 920;
     setTimeout(async () => {
       await contentPromise;
       lib.classList.add("out");
@@ -869,7 +1043,7 @@ $("#th")[0].onclick = () => applyTheme(currentTheme, currentMode === "dark" ? "l
       scrollTo(0, 0);
       dispatchEvent(new Event("resize"));
       isOpening = false;
-    }, 950);
+    }, delay);
   }
 
   function showLib(updateUrl = true) {
@@ -882,8 +1056,11 @@ $("#th")[0].onclick = () => applyTheme(currentTheme, currentMode === "dark" ? "l
     lib.classList.remove("go", "focused", "dragging");
     bkTitle.classList.remove("s");
     if (updateUrl) pushRoute("");
-    requestAnimationFrame(() => lib.classList.remove("out"));
-    ensureThreeLibrary();
+    requestAnimationFrame(() => {
+      lib.classList.remove("out");
+      ensureThreeLibrary();
+      if (startRenderLoop) startRenderLoop();
+    });
   }
 
   function findSlotBySlug(slug) {
@@ -930,7 +1107,6 @@ $("#th")[0].onclick = () => applyTheme(currentTheme, currentMode === "dark" ? "l
     reader.readAsText(file);
   });
 
-  // Full 360-degree pointer drag rotation when a book is focused
   lib.addEventListener("pointerdown", (e) => {
     if (!focusedSlot || isOpening) return;
     isDragging = true; dragMoved = false;
@@ -1012,6 +1188,7 @@ $("#th")[0].onclick = () => applyTheme(currentTheme, currentMode === "dark" ? "l
   function ensureThreeLibrary() {
     if (threeStarted) {
       if (rebuildThreeMeshes) rebuildThreeMeshes();
+      if (startRenderLoop) startRenderLoop();
       return;
     }
     threeStarted = true;
@@ -1105,7 +1282,7 @@ $("#th")[0].onclick = () => applyTheme(currentTheme, currentMode === "dark" ? "l
           const inner = new THREE.Mesh(new THREE.BoxGeometry(GW - 1.2, GH - 1.2, 0.1), M({ color: 0xefe9dc }));
           inner.position.set(GW / 2, 0, -0.45);
           hinge.add(inner);
-          return { root, body, hinge, mats };
+          return { root, body, hinge, pages, mats };
         }
 
         const PX = 2;
@@ -1150,10 +1327,15 @@ $("#th")[0].onclick = () => applyTheme(currentTheme, currentMode === "dark" ? "l
           return cur + diff;
         };
 
-        function frame(t) {
-          requestAnimationFrame(frame);
-          if (lib.classList.contains("out")) return;
-          t /= 1000;
+        let rafId = 0;
+        function frame(now) {
+          if (lib.classList.contains("out")) {
+            rafId = 0;
+            return;
+          }
+          rafId = requestAnimationFrame(frame);
+          const t = now / 1000;
+          const reduced = REDUCED_MOTION();
           if (focusedSlot && !isDragging && !isOpening) {
             rotYaw += velYaw;
             rotPitch += velPitch;
@@ -1169,7 +1351,19 @@ $("#th")[0].onclick = () => applyTheme(currentTheme, currentMode === "dark" ? "l
             it.root.visible = op > 0.01;
             it.mats.forEach((m) => (m.opacity = op));
             const sc = (r.height / GH) * 0.8;
-            it.open = ease(it.open, pick ? 1 : isFoc ? 0.08 : 0, 0.06);
+            it.open = ease(it.open, pick ? 1 : isFoc ? 0.1 : 0, reduced ? 1 : 0.065);
+
+            // Inner page lift/fan as cover swings open
+            it.pages.position.z = -0.2 + it.open * 0.55;
+            it.pages.scale.z = 1 + it.open * 0.14;
+
+            // Damped 3D voxel bounce when tapping locked book
+            let noBounce = 0;
+            if (it.s._noT && !reduced) {
+              const dt = (now - it.s._noT) / 1000;
+              if (dt < 0.42) noBounce = Math.sin(dt * 34) * Math.exp(-dt * 6) * 0.28;
+              else it.s._noT = 0;
+            }
 
             if (pick) {
               it.yaw = ease(it.yaw, nearestAngle(it.yaw, -0.05), 0.09);
@@ -1178,12 +1372,14 @@ $("#th")[0].onclick = () => applyTheme(currentTheme, currentMode === "dark" ? "l
               it.yaw = ease(it.yaw, rotYaw, isDragging ? 0.35 : 0.15);
               it.pitch = ease(it.pitch, rotPitch, isDragging ? 0.35 : 0.15);
             } else {
-              it.yaw = ease(it.yaw, nearestAngle(it.yaw, hov ? -0.32 : -0.52), 0.08);
-              it.pitch = ease(it.pitch, nearestAngle(it.pitch, hov ? 0.12 : 0.2), 0.08);
+              const hx = hov ? (it.s._hx || 0) * 0.34 : 0;
+              const hy = hov ? (it.s._hy || 0) * 0.24 : 0;
+              it.yaw = ease(it.yaw, nearestAngle(it.yaw, (hov ? -0.32 : -0.52) + hx + noBounce), 0.1);
+              it.pitch = ease(it.pitch, nearestAngle(it.pitch, (hov ? 0.12 : 0.2) + hy), 0.1);
             }
 
-            it.lift = ease(it.lift, hov || isFoc ? 0.05 : 0, 0.1);
-            const bob = pick || isFoc ? 0 : Math.sin(t * 1.4 + it.i * 1.3) * 0.012;
+            it.lift = ease(it.lift, hov || isFoc ? 0.06 : 0, 0.12);
+            const bob = pick || isFoc || reduced ? 0 : Math.sin(t * 1.4 + it.i * 1.3) * 0.012;
             it.root.position.set(r.left + r.width / 2, -(r.top + r.height / 2) + (it.lift + bob) * r.height, 0);
             it.root.scale.setScalar(sc);
             it.root.rotation.set(it.pitch, it.yaw, 0);
@@ -1191,12 +1387,17 @@ $("#th")[0].onclick = () => applyTheme(currentTheme, currentMode === "dark" ? "l
           });
           renderer.render(scene, cam);
         }
-        requestAnimationFrame(frame);
+
+        startRenderLoop = () => {
+          if (!rafId && !lib.classList.contains("out")) {
+            rafId = requestAnimationFrame(frame);
+          }
+        };
+        startRenderLoop();
       })
       .catch(() => console.warn("three.js failed to load"));
   }
 
-  // Boot immediately on DOM ready
   buildShelfSlots();
   if (!initialSlug) ensureThreeLibrary();
 
@@ -1237,7 +1438,6 @@ $("#th")[0].onclick = () => applyTheme(currentTheme, currentMode === "dark" ? "l
         if (targetSlot) nope(targetSlot);
       }
     } else if (books[0] && books[0][3] && books[0][3].path) {
-      // Quietly warm Day 1 in background so opening from the shelf feels instant
       setTimeout(() => fetchNoteCached(books[0][3]).catch(() => {}), 250);
     }
   })();
