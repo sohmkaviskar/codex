@@ -568,8 +568,8 @@ $("#th")[0].onclick = () => applyTheme(currentTheme, currentMode === "dark" ? "l
 
   function applyCustomSpacing() {
     const on = custSw.classList.contains("on");
-    const lh = on ? parseFloat(lhSl.value).toFixed(2) : "1.60";
-    const ls = on ? parseInt(lsSl.value, 10) : 0;
+    const lh = on ? parseFloat(lhSl.value).toFixed(2) : "1.35";
+    const ls = on ? parseInt(lsSl.value, 10) : -2;
     lhVal.textContent = lh;
     lsVal.textContent = ls + "%";
     document.documentElement.style.setProperty("--lh", lh);
@@ -590,11 +590,12 @@ $("#th")[0].onclick = () => applyTheme(currentTheme, currentMode === "dark" ? "l
     briSl.value = 100; document.documentElement.style.setProperty("--bri", "1");
     fontIdx = 0; fontLbl.textContent = "Original"; document.documentElement.style.removeProperty("--font");
     boldSw.classList.remove("on"); delete boldSw.dataset.manual; document.documentElement.style.removeProperty("--fw");
-    lhSl.value = 1.60; lsSl.value = 0; custSw.classList.add("on"); applyCustomSpacing();
+    lhSl.value = 1.35; lsSl.value = -2; custSw.classList.add("on"); applyCustomSpacing();
     applyTheme("original", currentMode);
     toast("Layout reset");
   };
 
+  applyCustomSpacing();
   applyTheme("original", currentMode);
 })();
 

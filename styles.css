@@ -10,8 +10,8 @@
   --line:#0000001a;
   --code:#0000000a;
   --fs:clamp(18px,4.4vw,21px);
-  --lh:1.6;
-  --ls:-.011em;
+  --lh:1.35;
+  --ls:-0.01em;
   --fw:400;
   --font:var(--sf);
   --bri:1;
