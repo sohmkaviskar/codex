@@ -1,4 +1,6 @@
 const $ = (s, e = document) => [...e.querySelectorAll(s)];
+const appScript = document.querySelector('script[src*="app.js"]');
+const APP_BASE = appScript ? new URL(".", appScript.src).pathname : "/";
 
 /* ============ Markdown -> Focus-Reading Sections Renderer ============ */
 function escapeHtml(str) {
@@ -15,6 +17,9 @@ function sanitizeUrl(url) {
   if (!trimmed) return "";
   if (/^data:image\/(?:png|jpeg|jpg|gif|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
     return trimmed;
+  }
+  if (trimmed.startsWith("assets/")) {
+    return APP_BASE + trimmed;
   }
   if (trimmed.startsWith("#") || trimmed.startsWith("./") || trimmed.startsWith("../")) {
     return trimmed;
@@ -69,7 +74,7 @@ function parseInline(text) {
         const style = sizeHint && /^\d+(?:%|px)$/.test(sizeHint.trim())
           ? ` style="width:${sizeHint.trim()}"`
           : "";
-        return `<img src="${escapeHtml(safeSrc)}" alt="${escapeHtml((altText || "Note image").trim())}"${safeSrc.startsWith("data:") ? "" : ' loading="lazy"'}${style} />`;
+        return `<img src="${escapeHtml(safeSrc)}" alt="${escapeHtml((altText || "Note image").trim())}" loading="lazy" decoding="async"${style} />`;
       }
     }
   }
@@ -97,7 +102,7 @@ function parseInline(text) {
     const style = sizeHint && /^\d+(?:%|px)$/.test(sizeHint.trim())
       ? ` style="width:${sizeHint.trim()}"`
       : "";
-    return `<img src="${escapeHtml(safeSrc)}" alt="${escapeHtml((altText || "").trim())}"${safeSrc.startsWith("data:") ? "" : ' loading="lazy"'}${style} />`;
+    return `<img src="${escapeHtml(safeSrc)}" alt="${escapeHtml((altText || "").trim())}" loading="lazy" decoding="async"${style} />`;
   });
 
   work = work.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, label, href) => {
@@ -206,7 +211,6 @@ function renderNoteToReader(raw, meta = {}) {
   let eyebrow = meta.updated || "Notes";
   let startIdx = 0;
 
-  // Detect leading date / tag lines like "# 1 December 26" and "# -c-"
   while (startIdx < lines.length && startIdx < 6) {
     const t = lines[startIdx].trim();
     if (!t) { startIdx++; continue; }
@@ -255,7 +259,6 @@ function renderNoteToReader(raw, meta = {}) {
     const trimmed = line.trim();
     if (!trimmed) { i++; continue; }
 
-    // Detect exported Unit bold-heading or unhashed Module/Unit line ("**Unit 2: ..." or "Module 2, Unit 2.1: ...")
     const unit2Match = trimmed.match(/^\*{0,2}((?:Module\s+\d+\s*,\s*)?Unit\s+\d+(?:\.\d+)?\s*:[^*\n]+)\*{0,2}\s*$/i);
     if (unit2Match) {
       openSection(unit2Match[1].trim());
@@ -353,7 +356,7 @@ function renderNoteToReader(raw, meta = {}) {
       if (!curTrim) break;
       if (
         /^(?:#{1,6}\s|```|~~~|>|[-*+]\s|\d+\.\s|(?:---+|___+|\*\*\*+)$)/.test(curTrim) ||
-        /^\*\*Unit\s+\d+:/i.test(curTrim) ||
+        /^\*{0,2}(?:Module\s+\d+\s*,\s*)?Unit\s+\d+(?:\.\d+)?\s*:/i.test(curTrim) ||
         curTrim.startsWith("![") ||
         (curTrim.startsWith("|") && i + 1 < lines.length && isTableSeparator(lines[i + 1]))
       ) break;
@@ -368,7 +371,7 @@ function renderNoteToReader(raw, meta = {}) {
   const sectionsHost = document.getElementById("note-sections");
   sectionsHost.innerHTML =
     sections.map((s) => `<section id="${escapeHtml(s.id)}">${s.parts.join("\n")}</section>`).join("\n") +
-    `<p class="b" style="margin-top:16vh;text-align:center;font-weight:600;font-size:1.3em">Done ${escapeHtml(label)} ✓</p>`;
+    `<p class="b" style="margin-top:14vh;text-align:center;font-weight:600;font-size:1.25em">Done ${escapeHtml(label)} ✓</p>`;
 
   const navHost = document.getElementById("nav-links");
   navHost.innerHTML = sections
@@ -507,7 +510,7 @@ const fonts = [
   { name: "Original", val: "var(--sf)" },
   { name: "New York", val: 'Georgia, "New York", "Times New Roman", serif' },
   { name: "Mono", val: 'ui-monospace, "SF Mono", Menlo, monospace' },
-  { name: "Rounded", val: 'ui-rounded, "SF Pro Rounded", Inter, sans-serif' },
+  { name: "Rounded", val: 'ui-rounded, "SF Pro Rounded", sans-serif' },
 ];
 let fontIdx = 0;
 
@@ -668,8 +671,8 @@ $("#th")[0].onclick = () => applyTheme(currentTheme, currentMode === "dark" ? "l
   }, { passive: false });
 })();
 
-/* ============ 3D Library & Dynamic Manifest Loader ============ */
-window.addEventListener("load", async function () {
+/* ============ 3D Library & Fast Dynamic Loader ============ */
+(function initApp() {
   const lib = document.getElementById("lib");
   const shelf = document.getElementById("shelf");
   const B = document.body;
@@ -678,8 +681,8 @@ window.addEventListener("load", async function () {
   const fileFallbackBtn = document.getElementById("file-fallback-btn");
   const localFileInput = document.getElementById("local-file-input");
 
-  const appScript = document.querySelector('script[src*="app.js"]');
-  const APP_BASE = appScript ? new URL(".", appScript.src).pathname : "/";
+  const noteCache = new Map();
+  let threeStarted = false;
 
   function normalizeKey(str) {
     return String(str || "").toLowerCase().replace(/\.md$/i, "").replace(/[^a-z0-9]+/g, "");
@@ -695,38 +698,36 @@ window.addEventListener("load", async function () {
     return normalizeKey(rel.split("/")[0]);
   }
 
+  function fetchNoteCached(meta) {
+    if (!meta || !meta.path) return Promise.resolve("");
+    if (noteCache.has(meta.path)) return noteCache.get(meta.path);
+    const p = fetch(APP_BASE + encodeURI(meta.path), { cache: "default" })
+      .then((res) => {
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        return res.text();
+      })
+      .catch((err) => {
+        noteCache.delete(meta.path);
+        throw err;
+      });
+    noteCache.set(meta.path, p);
+    return p;
+  }
+
+  const initialSlug = getRequestedSlug();
+  if (initialSlug) {
+    // Immediately reveal reader shell on direct /day1 links without waiting for 3D Library
+    lib.classList.add("out");
+    B.classList.remove("lib-on");
+  }
+
   const hues = [0, 150, 205, -45];
   let books = [
     ["Day 1", 0, 1, { path: "1 December 26.md", label: "Day 1", slug: "day1" }],
-    ["Day 2", 150, 0],
-    ["Day 3", 205, 0],
-    ["Day 4", -45, 0],
+    ["Day 2", 150, 0, { slug: "day2" }],
+    ["Day 3", 205, 0, { slug: "day3" }],
+    ["Day 4", -45, 0, { slug: "day4" }],
   ];
-
-  if (window.location.protocol === "file:") {
-    fileFallbackBtn.hidden = false;
-  } else {
-    try {
-      const res = await fetch(APP_BASE + "notes-manifest.json", { cache: "no-store" });
-      if (res.ok) {
-        const manifest = await res.json();
-        const notes = manifest.notes || [];
-        if (notes.length) {
-          books = notes.map((n, idx) => [
-            n.label || n.path,
-            hues[idx % hues.length],
-            1,
-            Object.assign({ slug: normalizeKey(n.label || n.path) }, n),
-          ]);
-          for (let k = notes.length; k < 4; k++) {
-            books.push([`Day ${k + 1}`, hues[k % hues.length], 0, { slug: `day${k + 1}` }]);
-          }
-        }
-      }
-    } catch (_) {
-      // Keep default Day 1 fallback
-    }
-  }
 
   const slots = [];
   let focusedSlot = null;
@@ -735,32 +736,45 @@ window.addEventListener("load", async function () {
   let isDragging = false, dragMoved = false, lastPX = 0, lastPY = 0;
   let rotYaw = -0.38, rotPitch = 0.1, velYaw = 0, velPitch = 0;
 
-  books.forEach(([n, hue, ok, meta]) => {
-    const s = document.createElement("div");
-    s.className = "slot";
-    s.dataset.title = n;
-    s._meta = meta;
-    s._hue = hue;
-    s.innerHTML = `<div class="bkh"></div><div class="nm">${escapeHtml(n)}</div>`;
-    s.onclick = (e) => {
-      e.stopPropagation();
-      if (dragMoved) { dragMoved = false; return; }
-      if (!ok) { nope(s); return; }
-      if (isOpening) return;
-      if (focusedSlot === s) openBook(s);
-      else focusBook(s);
-    };
-    s.onpointerenter = () => (s._hov = 1);
-    s.onpointerleave = () => (s._hov = 0);
-    shelf.appendChild(s);
-    slots.push(s);
-  });
+  function buildShelfSlots() {
+    shelf.innerHTML = "";
+    slots.length = 0;
+    books.forEach(([n, hue, ok, meta]) => {
+      const s = document.createElement("div");
+      s.className = "slot";
+      s.dataset.title = n;
+      s._meta = meta;
+      s._hue = hue;
+      s.innerHTML = `<div class="bkh"></div><div class="nm">${escapeHtml(n)}</div>`;
+      s.onclick = (e) => {
+        e.stopPropagation();
+        if (dragMoved) { dragMoved = false; return; }
+        if (!ok) { nope(s); return; }
+        if (isOpening) return;
+        if (focusedSlot === s) openBook(s);
+        else focusBook(s);
+      };
+      s.onpointerenter = () => {
+        s._hov = 1;
+        if (ok && meta && meta.path) fetchNoteCached(meta).catch(() => {});
+      };
+      s.onpointerleave = () => (s._hov = 0);
+      shelf.appendChild(s);
+      slots.push(s);
+    });
+  }
 
   function nope(s) {
     s.classList.remove("no");
     void s.offsetWidth;
     s.classList.add("no");
     toast("Not added yet");
+  }
+
+  function getResponsiveScale(r, targetMax) {
+    const maxW = (innerWidth * 0.54) / Math.max(1, r.width);
+    const maxH = (innerHeight * 0.46) / Math.max(1, r.height);
+    return Math.max(1.25, Math.min(targetMax, maxW, maxH));
   }
 
   function focusBook(s) {
@@ -770,12 +784,14 @@ window.addEventListener("load", async function () {
     rotPitch = 0.1;
     velYaw = 0;
     velPitch = 0;
+    if (s._meta && s._meta.path) fetchNoteCached(s._meta).catch(() => {});
     const r = s.querySelector(".bkh").getBoundingClientRect();
     const dx = innerWidth / 2 - (r.left + r.width / 2);
     const dy = innerHeight / 2 - (r.top + r.height / 2) - 16;
+    const sc = getResponsiveScale(r, 2.15);
     s.classList.add("focus");
     lib.classList.add("focused");
-    s.style.transform = "translate(" + dx + "px," + dy + "px) scale(2.15)";
+    s.style.transform = `translate(${dx}px,${dy}px) scale(${sc.toFixed(3)})`;
     bkTitle.textContent = s.dataset.title || "";
     bkTitle.classList.add("s");
   }
@@ -793,9 +809,7 @@ window.addEventListener("load", async function () {
   async function loadBookContent(meta) {
     if (!meta || !meta.path) return;
     try {
-      const res = await fetch(APP_BASE + encodeURI(meta.path), { cache: "no-store" });
-      if (!res.ok) throw new Error("HTTP " + res.status);
-      const md = await res.text();
+      const md = await fetchNoteCached(meta);
       renderNoteToReader(md, meta);
     } catch (err) {
       document.getElementById("note-sections").innerHTML =
@@ -840,12 +854,13 @@ window.addEventListener("load", async function () {
       tx = innerWidth / 2 - (r.left + r.width / 2);
       ty = innerHeight / 2 - (r.top + r.height / 2);
     }
+    const sc = getResponsiveScale(r, 2.45);
     s.classList.remove("focus");
     s.classList.add("pick");
     lib.classList.remove("focused", "dragging");
     lib.classList.add("go");
     bkTitle.classList.remove("s");
-    s.style.transform = "translate(" + tx + "px," + ty + "px) scale(2.45)";
+    s.style.transform = `translate(${tx}px,${ty}px) scale(${sc.toFixed(3)})`;
 
     setTimeout(async () => {
       await contentPromise;
@@ -854,7 +869,7 @@ window.addEventListener("load", async function () {
       scrollTo(0, 0);
       dispatchEvent(new Event("resize"));
       isOpening = false;
-    }, 1150);
+    }, 950);
   }
 
   function showLib(updateUrl = true) {
@@ -868,6 +883,7 @@ window.addEventListener("load", async function () {
     bkTitle.classList.remove("s");
     if (updateUrl) pushRoute("");
     requestAnimationFrame(() => lib.classList.remove("out"));
+    ensureThreeLibrary();
   }
 
   function findSlotBySlug(slug) {
@@ -895,15 +911,6 @@ window.addEventListener("load", async function () {
     }
   });
 
-  const initialSlug = getRequestedSlug();
-  if (initialSlug) {
-    const targetSlot = findSlotBySlug(initialSlug);
-    if (targetSlot && targetSlot._meta && targetSlot._meta.path) {
-      openBookImmediate(targetSlot, false);
-    } else if (targetSlot) {
-      nope(targetSlot);
-    }
-  }
   lib.onclick = (e) => {
     if (dragMoved) { dragMoved = false; return; }
     if (e.target === lib || e.target === shelf) unfocusBook();
@@ -951,208 +958,287 @@ window.addEventListener("load", async function () {
   window.addEventListener("pointerup", endDrag);
   window.addEventListener("pointercancel", endDrag);
 
-  let touchStartY = 0;
+  let touchStartX = 0, touchStartY = 0;
   lib.addEventListener("wheel", (e) => {
     if (lib.classList.contains("out") || isOpening) return;
-    e.preventDefault();
     if (e.deltaY > 10) {
+      e.preventDefault();
       scrollAccum += e.deltaY;
       if (!focusedSlot) { focusBook(slots[0]); scrollAccum = 0; }
-      else if (scrollAccum > 85 && focusedSlot._meta) openBook(focusedSlot);
+      else if (scrollAccum > 85 && focusedSlot._meta && focusedSlot._meta.path) openBook(focusedSlot);
     } else if (e.deltaY < -10 && focusedSlot) {
+      e.preventDefault();
       unfocusBook();
     }
   }, { passive: false });
 
   lib.addEventListener("touchstart", (e) => {
-    if (e.touches.length === 1) touchStartY = e.touches[0].clientY;
+    if (e.touches.length === 1) {
+      touchStartX = e.touches[0].clientX;
+      touchStartY = e.touches[0].clientY;
+    }
   }, { passive: true });
 
   lib.addEventListener("touchend", (e) => {
     if (lib.classList.contains("out") || isOpening || !touchStartY || dragMoved) return;
+    const dx = touchStartX - e.changedTouches[0].clientX;
     const dy = touchStartY - e.changedTouches[0].clientY;
+    touchStartX = 0;
     touchStartY = 0;
-    if (dy > 45) {
-      if (!focusedSlot) focusBook(slots[0]);
-      else if (focusedSlot._meta) openBook(focusedSlot);
-    } else if (dy < -40 && focusedSlot) unfocusBook();
+    if (Math.abs(dy) < Math.abs(dx) * 1.5) return;
+    if (dy > 55 && focusedSlot && focusedSlot._meta && focusedSlot._meta.path) {
+      openBook(focusedSlot);
+    } else if (dy < -55 && focusedSlot) {
+      unfocusBook();
+    }
   }, { passive: true });
 
-  if (!window.THREE) {
-    console.warn("three.js failed to load");
-    return;
-  }
-
-  /* ============ pixel-art book, built from real 3D voxels ============ */
-  const GW = 16, GH = 23;
-  const hash = (x, y) => { const v = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return v - Math.floor(v); };
-  const TEXT = [5, 6, 7, 9, 10];
-  function cell(x, y) {
-    if (y >= GH) return x === 5 && y < GH + 2 ? { c: "#a81410", h: 1.15 } : null;
-    if (y === 22) return { c: "#7a5222", h: 1.5 };
-    if (y >= 17) {
-      if (x === 0 || x === 15) return { c: y % 2 ? "#6b4a22" : "#624920", h: 1.5 };
-      if (x === 4) return { c: "#9a1614", h: 1.25 };
-      if (x === 5) return { c: y > 19 ? "#c0150f" : "#a81410", h: 1.4 };
-      const p = y === 17 ? "#b3b5b2" : y === 21 ? "#cdcdcd" : hash(x, y) > 0.7 ? "#cbcbcb" : "#e4e4e4";
-      return { c: p, h: 0.35 };
-    }
-    if (y === 16) return { c: "#8a6433", h: 1.15 };
-    if (x === 0 || x === 15 || y === 0 || y === 15)
-      return { c: x === 0 ? "#8d6531" : y === 0 ? "#a07038" : x === 15 ? "#7e5a2b" : "#86602e", h: 1.6 };
-    if (x >= 4 && x <= 11 && y >= 4 && y <= 6) {
-      if (y === 5 && TEXT.includes(x)) return { c: hash(x, 9) > 0.5 ? "#e8e8ea" : "#c8c8c8", h: 2.35 };
-      return { c: y === 4 ? "#5c5d57" : y === 5 ? "#746f69" : "#6d6862", h: 2.0 };
-    }
-    if (x === 1 || y === 1) return { c: "#a37b3c", h: 1.2 };
-    const r = hash(x, y);
-    return { c: r > 0.86 ? "#b18b44" : r < 0.2 ? "#c29445" : r < 0.34 ? "#b78844" : "#c49547", h: 0.95 };
-  }
-
-  const hueShift = (hex, deg) => {
-    const c = new THREE.Color(hex), o = {};
-    c.getHSL(o);
-    c.setHSL((((o.h + deg / 360) % 1) + 1) % 1, o.s, o.l);
-    return c;
-  };
-
-  function stripeTex(w, h, vertical) {
-    const c = document.createElement("canvas");
-    c.width = w; c.height = h;
-    const ctx = c.getContext("2d");
-    for (let i = 0; i < (vertical ? w : h); i++) {
-      ctx.fillStyle = i % 2 ? "#d8d0bd" : "#f6f1e4";
-      vertical ? ctx.fillRect(i, 0, 1, h) : ctx.fillRect(0, i, w, 1);
-    }
-    const t = new THREE.CanvasTexture(c);
-    t.magFilter = t.minFilter = THREE.NearestFilter;
-    t.generateMipmaps = false;
-    return t;
-  }
-
-  function makeBook(hue) {
-    const mats = [];
-    const M = (o) => { const m = new THREE.MeshLambertMaterial(Object.assign({ transparent: true }, o)); mats.push(m); return m; };
-    const col = (hex) => hueShift(hex, hue).getHex();
-    const root = new THREE.Group(), body = new THREE.Group();
-    root.add(body);
-    const box = (w, h, d, x, y, z, mat) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-      m.position.set(x, y, z);
-      body.add(m);
-      return m;
-    };
-    box(GW, GH, 1, 0, 0, -2.5, M({ color: col("#6b4a22") }));
-    box(1.3, GH, 5, -GW / 2 + 0.65, 0, -0.5, M({ color: col("#7d5726") }));
-    [-7.5, -2.5, 2.5, 7.5].forEach((y) => box(0.5, 0.9, 5.2, -GW / 2 + 0.2, y, -0.5, M({ color: col("#a37b3c") })));
-    const side = M({ map: stripeTex(24, 2, true) }), pg = M({ color: 0xefe9dc });
-    const pages = box(14.6, GH - 1.4, 3.6, 0.5, 0, -0.2, pg);
-    pages.material = [side, side, M({ map: stripeTex(24, 2, true) }), M({ map: stripeTex(24, 2, true) }), pg, pg];
-    const hinge = new THREE.Group();
-    hinge.position.set(-GW / 2, 0, 2);
-    body.add(hinge);
-    const cm = M({ color: 0xffffff });
-    const cells = [];
-    for (let y = 0; y < GH + 2; y++) for (let x = 0; x < GW; x++) { const c = cell(x, y); if (c) cells.push([x, y, c]); }
-    const im = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), cm, cells.length);
-    const d = new THREE.Object3D();
-    cells.forEach(([x, y, c], i) => {
-      d.position.set(x + 0.5, GH / 2 - y - 0.5, c.h / 2);
-      d.scale.set(1, 1, c.h);
-      d.updateMatrix();
-      im.setMatrixAt(i, d.matrix);
-      im.setColorAt(i, hueShift(c.c, hue));
+  /* ============ Lazy-Loaded Three.js Voxel Library ============ */
+  function loadThreeScript() {
+    if (window.THREE) return Promise.resolve(window.THREE);
+    return new Promise((resolve, reject) => {
+      const sc = document.createElement("script");
+      sc.src = "https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js";
+      sc.async = true;
+      sc.onload = () => resolve(window.THREE);
+      sc.onerror = reject;
+      document.head.appendChild(sc);
     });
-    if (im.instanceColor) im.instanceColor.needsUpdate = true;
-    hinge.add(im);
-    const bd = new THREE.Mesh(new THREE.BoxGeometry(GW, GH, 0.4), M({ color: col("#7a5222") }));
-    bd.position.set(GW / 2, 0, -0.2);
-    hinge.add(bd);
-    const inner = new THREE.Mesh(new THREE.BoxGeometry(GW - 1.2, GH - 1.2, 0.1), M({ color: 0xefe9dc }));
-    inner.position.set(GW / 2, 0, -0.45);
-    hinge.add(inner);
-    return { root, body, hinge, mats };
   }
 
-  /* ============ renderer ============ */
-  const PX = 2;
-  const renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: false, alpha: true });
-  renderer.setClearColor(0, 0);
-  const scene = new THREE.Scene();
-  scene.add(new THREE.AmbientLight(0xffffff, 0.62));
-  const key = new THREE.DirectionalLight(0xffffff, 0.85);
-  key.position.set(-0.6, 0.9, 1);
-  scene.add(key);
-  const rim = new THREE.DirectionalLight(0xffe2b0, 0.25);
-  rim.position.set(1, 0.2, -0.3);
-  scene.add(rim);
-  const cam = new THREE.OrthographicCamera(0, 1, 0, -1, -3000, 3000);
-  cam.position.z = 1000;
-  function size() {
-    const W = innerWidth, H = innerHeight;
-    renderer.setSize(Math.ceil(W / PX), Math.ceil(H / PX), false);
-    cam.right = W;
-    cam.bottom = -H;
-    cam.updateProjectionMatrix();
-  }
-  addEventListener("resize", size);
-  size();
+  let sceneItems = [];
+  let rebuildThreeMeshes = null;
 
-  const items = slots.map((s, i) => {
-    const b = makeBook(s._hue);
-    b.root.rotation.order = "YXZ";
-    scene.add(b.root);
-    return Object.assign(b, { s, open: 0, yaw: -0.52, pitch: 0.2, lift: 0, i });
-  });
-
-  const ease = (a, b, k) => a + (b - a) * k;
-  const nearestAngle = (cur, target) => {
-    const twoPi = Math.PI * 2;
-    let diff = (((target - cur) % twoPi) + twoPi) % twoPi;
-    if (diff > Math.PI) diff -= twoPi;
-    return cur + diff;
-  };
-
-  function frame(t) {
-    requestAnimationFrame(frame);
-    if (lib.classList.contains("out")) return;
-    t /= 1000;
-    if (focusedSlot && !isDragging && !isOpening) {
-      rotYaw += velYaw;
-      rotPitch += velPitch;
-      velYaw *= 0.92;
-      velPitch *= 0.92;
+  function ensureThreeLibrary() {
+    if (threeStarted) {
+      if (rebuildThreeMeshes) rebuildThreeMeshes();
+      return;
     }
-    items.forEach((it) => {
-      const r = it.s.querySelector(".bkh").getBoundingClientRect();
-      const pick = it.s.classList.contains("pick");
-      const isFoc = it.s.classList.contains("focus");
-      const hov = it.s._hov && !pick && !isFoc;
-      const op = parseFloat(getComputedStyle(it.s).opacity);
-      it.root.visible = op > 0.01;
-      it.mats.forEach((m) => (m.opacity = op));
-      const sc = (r.height / GH) * 0.8;
-      it.open = ease(it.open, pick ? 1 : isFoc ? 0.08 : 0, 0.06);
+    threeStarted = true;
+    loadThreeScript()
+      .then((THREE) => {
+        if (!THREE) return;
+        const GW = 16, GH = 23;
+        const hash = (x, y) => { const v = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return v - Math.floor(v); };
+        const TEXT = [5, 6, 7, 9, 10];
+        function cell(x, y) {
+          if (y >= GH) return x === 5 && y < GH + 2 ? { c: "#a81410", h: 1.15 } : null;
+          if (y === 22) return { c: "#7a5222", h: 1.5 };
+          if (y >= 17) {
+            if (x === 0 || x === 15) return { c: y % 2 ? "#6b4a22" : "#624920", h: 1.5 };
+            if (x === 4) return { c: "#9a1614", h: 1.25 };
+            if (x === 5) return { c: y > 19 ? "#c0150f" : "#a81410", h: 1.4 };
+            const p = y === 17 ? "#b3b5b2" : y === 21 ? "#cdcdcd" : hash(x, y) > 0.7 ? "#cbcbcb" : "#e4e4e4";
+            return { c: p, h: 0.35 };
+          }
+          if (y === 16) return { c: "#8a6433", h: 1.15 };
+          if (x === 0 || x === 15 || y === 0 || y === 15)
+            return { c: x === 0 ? "#8d6531" : y === 0 ? "#a07038" : x === 15 ? "#7e5a2b" : "#86602e", h: 1.6 };
+          if (x >= 4 && x <= 11 && y >= 4 && y <= 6) {
+            if (y === 5 && TEXT.includes(x)) return { c: hash(x, 9) > 0.5 ? "#e8e8ea" : "#c8c8c8", h: 2.35 };
+            return { c: y === 4 ? "#5c5d57" : y === 5 ? "#746f69" : "#6d6862", h: 2.0 };
+          }
+          if (x === 1 || y === 1) return { c: "#a37b3c", h: 1.2 };
+          const r = hash(x, y);
+          return { c: r > 0.86 ? "#b18b44" : r < 0.2 ? "#c29445" : r < 0.34 ? "#b78844" : "#c49547", h: 0.95 };
+        }
 
-      if (pick) {
-        it.yaw = ease(it.yaw, nearestAngle(it.yaw, -0.05), 0.09);
-        it.pitch = ease(it.pitch, nearestAngle(it.pitch, 0), 0.09);
-      } else if (isFoc) {
-        it.yaw = ease(it.yaw, rotYaw, isDragging ? 0.35 : 0.15);
-        it.pitch = ease(it.pitch, rotPitch, isDragging ? 0.35 : 0.15);
-      } else {
-        it.yaw = ease(it.yaw, nearestAngle(it.yaw, hov ? -0.32 : -0.52), 0.08);
-        it.pitch = ease(it.pitch, nearestAngle(it.pitch, hov ? 0.12 : 0.2), 0.08);
+        const hueShift = (hex, deg) => {
+          const c = new THREE.Color(hex), o = {};
+          c.getHSL(o);
+          c.setHSL((((o.h + deg / 360) % 1) + 1) % 1, o.s, o.l);
+          return c;
+        };
+
+        function stripeTex(w, h, vertical) {
+          const c = document.createElement("canvas");
+          c.width = w; c.height = h;
+          const ctx = c.getContext("2d");
+          for (let i = 0; i < (vertical ? w : h); i++) {
+            ctx.fillStyle = i % 2 ? "#d8d0bd" : "#f6f1e4";
+            vertical ? ctx.fillRect(i, 0, 1, h) : ctx.fillRect(0, i, w, 1);
+          }
+          const t = new THREE.CanvasTexture(c);
+          t.magFilter = t.minFilter = THREE.NearestFilter;
+          t.generateMipmaps = false;
+          return t;
+        }
+
+        function makeBook(hue) {
+          const mats = [];
+          const M = (o) => { const m = new THREE.MeshLambertMaterial(Object.assign({ transparent: true }, o)); mats.push(m); return m; };
+          const col = (hex) => hueShift(hex, hue).getHex();
+          const root = new THREE.Group(), body = new THREE.Group();
+          root.add(body);
+          const box = (w, h, d, x, y, z, mat) => {
+            const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+            m.position.set(x, y, z);
+            body.add(m);
+            return m;
+          };
+          box(GW, GH, 1, 0, 0, -2.5, M({ color: col("#6b4a22") }));
+          box(1.3, GH, 5, -GW / 2 + 0.65, 0, -0.5, M({ color: col("#7d5726") }));
+          [-7.5, -2.5, 2.5, 7.5].forEach((y) => box(0.5, 0.9, 5.2, -GW / 2 + 0.2, y, -0.5, M({ color: col("#a37b3c") })));
+          const side = M({ map: stripeTex(24, 2, true) }), pg = M({ color: 0xefe9dc });
+          const pages = box(14.6, GH - 1.4, 3.6, 0.5, 0, -0.2, pg);
+          pages.material = [side, side, M({ map: stripeTex(24, 2, true) }), M({ map: stripeTex(24, 2, true) }), pg, pg];
+          const hinge = new THREE.Group();
+          hinge.position.set(-GW / 2, 0, 2);
+          body.add(hinge);
+          const cm = M({ color: 0xffffff });
+          const cells = [];
+          for (let y = 0; y < GH + 2; y++) for (let x = 0; x < GW; x++) { const c = cell(x, y); if (c) cells.push([x, y, c]); }
+          const im = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), cm, cells.length);
+          const d = new THREE.Object3D();
+          cells.forEach(([x, y, c], i) => {
+            d.position.set(x + 0.5, GH / 2 - y - 0.5, c.h / 2);
+            d.scale.set(1, 1, c.h);
+            d.updateMatrix();
+            im.setMatrixAt(i, d.matrix);
+            im.setColorAt(i, hueShift(c.c, hue));
+          });
+          if (im.instanceColor) im.instanceColor.needsUpdate = true;
+          hinge.add(im);
+          const bd = new THREE.Mesh(new THREE.BoxGeometry(GW, GH, 0.4), M({ color: col("#7a5222") }));
+          bd.position.set(GW / 2, 0, -0.2);
+          hinge.add(bd);
+          const inner = new THREE.Mesh(new THREE.BoxGeometry(GW - 1.2, GH - 1.2, 0.1), M({ color: 0xefe9dc }));
+          inner.position.set(GW / 2, 0, -0.45);
+          hinge.add(inner);
+          return { root, body, hinge, mats };
+        }
+
+        const PX = 2;
+        const renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: false, alpha: true });
+        renderer.setClearColor(0, 0);
+        const scene = new THREE.Scene();
+        scene.add(new THREE.AmbientLight(0xffffff, 0.62));
+        const key = new THREE.DirectionalLight(0xffffff, 0.85);
+        key.position.set(-0.6, 0.9, 1);
+        scene.add(key);
+        const rim = new THREE.DirectionalLight(0xffe2b0, 0.25);
+        rim.position.set(1, 0.2, -0.3);
+        scene.add(rim);
+        const cam = new THREE.OrthographicCamera(0, 1, 0, -1, -3000, 3000);
+        cam.position.z = 1000;
+        function size() {
+          const W = innerWidth, H = innerHeight;
+          renderer.setSize(Math.ceil(W / PX), Math.ceil(H / PX), false);
+          cam.right = W;
+          cam.bottom = -H;
+          cam.updateProjectionMatrix();
+        }
+        addEventListener("resize", size);
+        size();
+
+        rebuildThreeMeshes = () => {
+          sceneItems.forEach((it) => scene.remove(it.root));
+          sceneItems = slots.map((s, i) => {
+            const b = makeBook(s._hue);
+            b.root.rotation.order = "YXZ";
+            scene.add(b.root);
+            return Object.assign(b, { s, open: 0, yaw: -0.52, pitch: 0.2, lift: 0, i });
+          });
+        };
+        rebuildThreeMeshes();
+
+        const ease = (a, b, k) => a + (b - a) * k;
+        const nearestAngle = (cur, target) => {
+          const twoPi = Math.PI * 2;
+          let diff = (((target - cur) % twoPi) + twoPi) % twoPi;
+          if (diff > Math.PI) diff -= twoPi;
+          return cur + diff;
+        };
+
+        function frame(t) {
+          requestAnimationFrame(frame);
+          if (lib.classList.contains("out")) return;
+          t /= 1000;
+          if (focusedSlot && !isDragging && !isOpening) {
+            rotYaw += velYaw;
+            rotPitch += velPitch;
+            velYaw *= 0.92;
+            velPitch *= 0.92;
+          }
+          sceneItems.forEach((it) => {
+            const r = it.s.querySelector(".bkh").getBoundingClientRect();
+            const pick = it.s.classList.contains("pick");
+            const isFoc = it.s.classList.contains("focus");
+            const hov = it.s._hov && !pick && !isFoc;
+            const op = parseFloat(getComputedStyle(it.s).opacity);
+            it.root.visible = op > 0.01;
+            it.mats.forEach((m) => (m.opacity = op));
+            const sc = (r.height / GH) * 0.8;
+            it.open = ease(it.open, pick ? 1 : isFoc ? 0.08 : 0, 0.06);
+
+            if (pick) {
+              it.yaw = ease(it.yaw, nearestAngle(it.yaw, -0.05), 0.09);
+              it.pitch = ease(it.pitch, nearestAngle(it.pitch, 0), 0.09);
+            } else if (isFoc) {
+              it.yaw = ease(it.yaw, rotYaw, isDragging ? 0.35 : 0.15);
+              it.pitch = ease(it.pitch, rotPitch, isDragging ? 0.35 : 0.15);
+            } else {
+              it.yaw = ease(it.yaw, nearestAngle(it.yaw, hov ? -0.32 : -0.52), 0.08);
+              it.pitch = ease(it.pitch, nearestAngle(it.pitch, hov ? 0.12 : 0.2), 0.08);
+            }
+
+            it.lift = ease(it.lift, hov || isFoc ? 0.05 : 0, 0.1);
+            const bob = pick || isFoc ? 0 : Math.sin(t * 1.4 + it.i * 1.3) * 0.012;
+            it.root.position.set(r.left + r.width / 2, -(r.top + r.height / 2) + (it.lift + bob) * r.height, 0);
+            it.root.scale.setScalar(sc);
+            it.root.rotation.set(it.pitch, it.yaw, 0);
+            it.hinge.rotation.y = -it.open * 2.93;
+          });
+          renderer.render(scene, cam);
+        }
+        requestAnimationFrame(frame);
+      })
+      .catch(() => console.warn("three.js failed to load"));
+  }
+
+  // Boot immediately on DOM ready
+  buildShelfSlots();
+  if (!initialSlug) ensureThreeLibrary();
+
+  (async function bootstrapManifest() {
+    if (window.location.protocol === "file:") {
+      fileFallbackBtn.hidden = false;
+      return;
+    }
+    try {
+      const res = await fetch(APP_BASE + "notes-manifest.json", { cache: "no-store" });
+      if (res.ok) {
+        const manifest = await res.json();
+        const notes = manifest.notes || [];
+        if (notes.length) {
+          books = notes.map((n, idx) => [
+            n.label || n.path,
+            hues[idx % hues.length],
+            1,
+            Object.assign({ slug: normalizeKey(n.label || n.path) }, n),
+          ]);
+          for (let k = notes.length; k < 4; k++) {
+            books.push([`Day ${k + 1}`, hues[k % hues.length], 0, { slug: `day${k + 1}` }]);
+          }
+          buildShelfSlots();
+          if (rebuildThreeMeshes) rebuildThreeMeshes();
+        }
       }
+    } catch (_) {
+      // Keep default fallback
+    }
 
-      it.lift = ease(it.lift, hov || isFoc ? 0.05 : 0, 0.1);
-      const bob = pick || isFoc ? 0 : Math.sin(t * 1.4 + it.i * 1.3) * 0.012;
-      it.root.position.set(r.left + r.width / 2, -(r.top + r.height / 2) + (it.lift + bob) * r.height, 0);
-      it.root.scale.setScalar(sc);
-      it.root.rotation.set(it.pitch, it.yaw, 0);
-      it.hinge.rotation.y = -it.open * 2.93;
-    });
-    renderer.render(scene, cam);
-  }
-  requestAnimationFrame(frame);
-});
+    if (initialSlug) {
+      const targetSlot = findSlotBySlug(initialSlug);
+      if (targetSlot && targetSlot._meta && targetSlot._meta.path) {
+        await openBookImmediate(targetSlot, false);
+      } else {
+        showLib(false);
+        if (targetSlot) nope(targetSlot);
+      }
+    } else if (books[0] && books[0][3] && books[0][3].path) {
+      // Quietly warm Day 1 in background so opening from the shelf feels instant
+      setTimeout(() => fetchNoteCached(books[0][3]).catch(() => {}), 250);
+    }
+  })();
+})();

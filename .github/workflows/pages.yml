@@ -24,11 +24,19 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Pillow for WebP image optimization
+        run: python -m pip install --quiet pillow
+
       - name: Setup Pages
         id: pages
         uses: actions/configure-pages@v5
 
-      - name: Build manifest and route pages
+      - name: Build manifest, optimize images, and stage route pages
         run: python3 scripts/build_manifest.py --pages-out _site --base-path "${{ steps.pages.outputs.base_path }}"
 
       - name: Upload artifact

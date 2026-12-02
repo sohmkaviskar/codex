@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""Generate notes-manifest.json and optional GitHub Pages route files."""
+"""Generate notes-manifest.json and optional GitHub Pages route files with extracted optimized images."""
 
 from __future__ import annotations
 
 import argparse
+import base64
+import hashlib
+import io
 import json
 import os
 import re
@@ -12,7 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-EXCLUDE_DIRS = {".git", ".github", "scripts", "node_modules", "_site"}
+EXCLUDE_DIRS = {".git", ".github", "scripts", "node_modules", "_site", "assets"}
 EXCLUDE_FILES = {"readme.md"}
 
 MONTHS = {
@@ -21,6 +24,11 @@ MONTHS = {
     "august": 8, "aug": 8, "september": 9, "sep": 9, "sept": 9,
     "october": 10, "oct": 10, "november": 11, "nov": 11, "december": 12, "dec": 12,
 }
+
+DATA_URI_RE = re.compile(
+    r"data:image/(png|jpeg|jpg|webp|gif);base64,([A-Za-z0-9+/=]+)",
+    re.IGNORECASE,
+)
 
 
 def extract_day_or_date_key(path: Path, text_head: str) -> tuple:
@@ -108,6 +116,51 @@ def build_manifest() -> dict:
     }
 
 
+def extract_images_for_pages(out_dir: Path, manifest: dict) -> None:
+    """Replace multi-MB base64 data URIs in staged markdown files with cached asset files."""
+    assets_dir = out_dir / "assets"
+    assets_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        from PIL import Image  # type: ignore
+    except ImportError:
+        Image = None  # type: ignore
+
+    for note in manifest.get("notes", []):
+        md_path = out_dir / note["path"]
+        if not md_path.exists():
+            continue
+        raw = md_path.read_text(encoding="utf-8", errors="replace")
+
+        def _replace(match: re.Match[str]) -> str:
+            ext = match.group(1).lower()
+            raw_bytes = base64.b64decode(match.group(2))
+            digest = hashlib.sha1(raw_bytes).hexdigest()[:14]
+
+            if Image is not None and ext != "gif":
+                out_file = assets_dir / f"{digest}.webp"
+                if not out_file.exists():
+                    img = Image.open(io.BytesIO(raw_bytes))
+                    if img.width > 1400:
+                        ratio = 1400 / img.width
+                        img = img.resize((1400, max(1, int(img.height * ratio))), Image.LANCZOS)
+                    if img.mode not in ("RGB", "RGBA"):
+                        img = img.convert("RGBA")
+                    img.save(out_file, "WEBP", quality=84, method=4)
+                return f"assets/{out_file.name}"
+
+            out_file = assets_dir / f"{digest}.{ext}"
+            if not out_file.exists():
+                out_file.write_bytes(raw_bytes)
+            return f"assets/{out_file.name}"
+
+        updated_md = DATA_URI_RE.sub(_replace, raw)
+        if updated_md != raw:
+            md_path.write_text(updated_md, encoding="utf-8")
+            note["size"] = md_path.stat().st_size
+
+    (out_dir / "notes-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+
+
 def stage_pages_site(out_dir: Path, base_path: str, manifest: dict) -> None:
     if out_dir.exists():
         shutil.rmtree(out_dir)
@@ -122,6 +175,7 @@ def stage_pages_site(out_dir: Path, base_path: str, manifest: dict) -> None:
         else:
             shutil.copy2(item, dest)
 
+    extract_images_for_pages(out_dir, manifest)
     (out_dir / ".nojekyll").write_text("", encoding="utf-8")
     index_html = (out_dir / "index.html").read_text(encoding="utf-8")
 
@@ -135,7 +189,6 @@ def stage_pages_site(out_dir: Path, base_path: str, manifest: dict) -> None:
         slug = note.get("slug")
         if not slug:
             continue
-        # Support /codex/day1 (HTTP 200 without redirect) and /codex/day1/
         (out_dir / f"{slug}.html").write_text(index_html, encoding="utf-8")
         sub = out_dir / slug
         sub.mkdir(parents=True, exist_ok=True)
