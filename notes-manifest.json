@@ -5,13 +5,15 @@
       "path": "1 December 26.md",
       "label": "Day 1",
       "updated": "2026-12-02",
-      "size": 4330236
+      "size": 4330236,
+      "slug": "day1"
     },
     {
       "path": "2 December 26.md",
       "label": "Day 2",
       "updated": "2026-12-02",
-      "size": 3119051
+      "size": 3119051,
+      "slug": "day2"
     }
   ]
 }

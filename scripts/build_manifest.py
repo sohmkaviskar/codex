@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
-"""Generate notes-manifest.json from Markdown notes in the repository."""
+"""Generate notes-manifest.json and optional GitHub Pages route files."""
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import re
+import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-EXCLUDE_DIRS = {".git", ".github", "scripts", "node_modules"}
+EXCLUDE_DIRS = {".git", ".github", "scripts", "node_modules", "_site"}
 EXCLUDE_FILES = {"readme.md"}
 
 MONTHS = {
@@ -22,7 +24,6 @@ MONTHS = {
 
 
 def extract_day_or_date_key(path: Path, text_head: str) -> tuple:
-    # Check for "Day N" in filename or first headings
     m_day = re.search(r"\bday\s*(\d+)\b", path.stem, re.I) or re.search(r"^#\s*Day\s*(\d+)\b", text_head, re.M | re.I)
     if m_day:
         return (0, int(m_day.group(1)), path.stem.lower())
@@ -49,6 +50,21 @@ def extract_label(path: Path, text_head: str) -> str:
     return stem[:1].upper() + stem[1:] if stem else path.name
 
 
+def make_slug(label: str, path: Path, seen: set[str]) -> str:
+    m_day = re.match(r"^Day\s+(\d+)$", label.strip(), re.I)
+    if m_day:
+        base = f"day{int(m_day.group(1))}"
+    else:
+        base = re.sub(r"[^a-z0-9]+", "-", path.stem.lower()).strip("-") or "note"
+    slug = base
+    n = 2
+    while slug in seen:
+        slug = f"{base}-{n}"
+        n += 1
+    seen.add(slug)
+    return slug
+
+
 def build_manifest() -> dict:
     notes = []
     for dirpath, dirnames, filenames in os.walk(ROOT):
@@ -62,7 +78,6 @@ def build_manifest() -> dict:
             rel = full.relative_to(ROOT).as_posix()
             stat = full.stat()
             updated = datetime.fromtimestamp(stat.st_mtime).strftime("%Y-%m-%d")
-            # Read first 200 non-image lines without loading multi-MB base64 blobs into head
             head_lines = []
             with full.open("r", encoding="utf-8", errors="replace") as f:
                 for idx, line in enumerate(f):
@@ -82,7 +97,9 @@ def build_manifest() -> dict:
             )
 
     notes.sort(key=lambda item: (item["_sort"], item["updated"]))
+    seen_slugs: set[str] = set()
     for item in notes:
+        item["slug"] = make_slug(item["label"], Path(item["path"]), seen_slugs)
         item.pop("_sort", None)
 
     return {
@@ -91,8 +108,54 @@ def build_manifest() -> dict:
     }
 
 
+def stage_pages_site(out_dir: Path, base_path: str, manifest: dict) -> None:
+    if out_dir.exists():
+        shutil.rmtree(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    for item in ROOT.iterdir():
+        if item.name in EXCLUDE_DIRS or item.name.startswith(".git"):
+            continue
+        dest = out_dir / item.name
+        if item.is_dir():
+            shutil.copytree(item, dest)
+        else:
+            shutil.copy2(item, dest)
+
+    (out_dir / ".nojekyll").write_text("", encoding="utf-8")
+    index_html = (out_dir / "index.html").read_text(encoding="utf-8")
+
+    norm_base = "/" + base_path.strip("/") + "/" if base_path.strip("/") else "/"
+    (out_dir / "404.html").write_text(
+        re.sub(r"<head>\r?\n", lambda m: m.group(0) + f'  <base href="{norm_base}" />\n', index_html, count=1),
+        encoding="utf-8",
+    )
+
+    for note in manifest.get("notes", []):
+        slug = note.get("slug")
+        if not slug:
+            continue
+        # Support /codex/day1 (HTTP 200 without redirect) and /codex/day1/
+        (out_dir / f"{slug}.html").write_text(index_html, encoding="utf-8")
+        sub = out_dir / slug
+        sub.mkdir(parents=True, exist_ok=True)
+        (sub / "index.html").write_text(
+            re.sub(r"<head>\r?\n", lambda m: m.group(0) + '  <base href="../" />\n', index_html, count=1),
+            encoding="utf-8",
+        )
+
+
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--pages-out", type=Path, default=None, help="Optional output directory for GitHub Pages build")
+    parser.add_argument("--base-path", default="", help="GitHub Pages base path, e.g. /codex")
+    args = parser.parse_args()
+
     manifest = build_manifest()
     out_path = ROOT / "notes-manifest.json"
     out_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     print(f"Wrote {out_path} with {len(manifest['notes'])} note(s).")
+
+    if args.pages_out is not None:
+        stage_pages_site(args.pages_out, args.base_path, manifest)
+        print(f"Staged GitHub Pages artifact in {args.pages_out} (base_path={args.base_path!r}).")

@@ -373,8 +373,18 @@ function renderNoteToReader(raw, meta = {}) {
   const navHost = document.getElementById("nav-links");
   navHost.innerHTML = sections
     .slice(0, 10)
-    .map((s) => `<a href="#${escapeHtml(s.id)}">${escapeHtml(s.nav)}</a>`)
+    .map((s) => `<a href="#${escapeHtml(s.id)}" data-sec="${escapeHtml(s.id)}">${escapeHtml(s.nav)}</a>`)
     .join("");
+  navHost.querySelectorAll("a[data-sec]").forEach((a) => {
+    a.addEventListener("click", (e) => {
+      e.preventDefault();
+      const target = document.getElementById(a.dataset.sec);
+      if (target) {
+        target.scrollIntoView({ behavior: "smooth" });
+        history.replaceState(history.state, "", window.location.pathname + "#" + a.dataset.sec);
+      }
+    });
+  });
 
   refreshFocusBlocks();
 }
@@ -668,21 +678,48 @@ window.addEventListener("load", async function () {
   const fileFallbackBtn = document.getElementById("file-fallback-btn");
   const localFileInput = document.getElementById("local-file-input");
 
+  const appScript = document.querySelector('script[src*="app.js"]');
+  const APP_BASE = appScript ? new URL(".", appScript.src).pathname : "/";
+
+  function normalizeKey(str) {
+    return String(str || "").toLowerCase().replace(/\.md$/i, "").replace(/[^a-z0-9]+/g, "");
+  }
+
+  function getRequestedSlug() {
+    const q = new URLSearchParams(window.location.search).get("note");
+    if (q) return normalizeKey(q);
+    let rel = window.location.pathname;
+    if (rel.startsWith(APP_BASE)) rel = rel.slice(APP_BASE.length);
+    rel = rel.replace(/^\/+|\/+$/g, "").replace(/\.html$/i, "");
+    if (!rel || rel === "index" || rel === "404") return "";
+    return normalizeKey(rel.split("/")[0]);
+  }
+
   const hues = [0, 150, 205, -45];
-  let books = [["Day 1", 0, 1, { path: "1 December 26.md", label: "Day 1" }], ["Day 2", 150, 0], ["Day 3", 205, 0], ["Day 4", -45, 0]];
+  let books = [
+    ["Day 1", 0, 1, { path: "1 December 26.md", label: "Day 1", slug: "day1" }],
+    ["Day 2", 150, 0],
+    ["Day 3", 205, 0],
+    ["Day 4", -45, 0],
+  ];
 
   if (window.location.protocol === "file:") {
     fileFallbackBtn.hidden = false;
   } else {
     try {
-      const res = await fetch("notes-manifest.json", { cache: "no-store" });
+      const res = await fetch(APP_BASE + "notes-manifest.json", { cache: "no-store" });
       if (res.ok) {
         const manifest = await res.json();
         const notes = manifest.notes || [];
         if (notes.length) {
-          books = notes.map((n, idx) => [n.label || n.path, hues[idx % hues.length], 1, n]);
+          books = notes.map((n, idx) => [
+            n.label || n.path,
+            hues[idx % hues.length],
+            1,
+            Object.assign({ slug: normalizeKey(n.label || n.path) }, n),
+          ]);
           for (let k = notes.length; k < 4; k++) {
-            books.push([`Day ${k + 1}`, hues[k % hues.length], 0, null]);
+            books.push([`Day ${k + 1}`, hues[k % hues.length], 0, { slug: `day${k + 1}` }]);
           }
         }
       }
@@ -756,7 +793,7 @@ window.addEventListener("load", async function () {
   async function loadBookContent(meta) {
     if (!meta || !meta.path) return;
     try {
-      const res = await fetch(encodeURI(meta.path), { cache: "no-store" });
+      const res = await fetch(APP_BASE + encodeURI(meta.path), { cache: "no-store" });
       if (!res.ok) throw new Error("HTTP " + res.status);
       const md = await res.text();
       renderNoteToReader(md, meta);
@@ -766,11 +803,31 @@ window.addEventListener("load", async function () {
     }
   }
 
-  function openBook(s) {
+  function pushRoute(slug) {
+    if (window.location.protocol === "file:") return;
+    const target = slug ? APP_BASE + slug : APP_BASE;
+    if (window.location.pathname !== target) {
+      history.pushState({ slug: slug || null }, "", target);
+    }
+  }
+
+  async function openBookImmediate(s, updateUrl = false) {
+    if (!s || !s._meta || !s._meta.path) return;
+    focusedSlot = s;
+    await loadBookContent(s._meta);
+    lib.classList.add("out");
+    B.classList.remove("lib-on");
+    if (updateUrl && s._meta.slug) pushRoute(s._meta.slug);
+    scrollTo(0, 0);
+    dispatchEvent(new Event("resize"));
+  }
+
+  function openBook(s, updateUrl = true) {
     if (isOpening) return;
     isOpening = true;
     focusedSlot = s;
     const contentPromise = loadBookContent(s._meta);
+    if (updateUrl && s._meta && s._meta.slug) pushRoute(s._meta.slug);
 
     const r = s.querySelector(".bkh").getBoundingClientRect();
     const match = s.style.transform.match(/translate\(([^)]+)\)/);
@@ -800,7 +857,7 @@ window.addEventListener("load", async function () {
     }, 1150);
   }
 
-  function showLib() {
+  function showLib(updateUrl = true) {
     scrollTo(0, 0);
     B.classList.add("lib-on");
     focusedSlot = null;
@@ -809,10 +866,44 @@ window.addEventListener("load", async function () {
     slots.forEach((s) => { s.classList.remove("pick", "focus", "no"); s.style.transform = ""; });
     lib.classList.remove("go", "focused", "dragging");
     bkTitle.classList.remove("s");
+    if (updateUrl) pushRoute("");
     requestAnimationFrame(() => lib.classList.remove("out"));
   }
 
-  document.getElementById("lbBtn").onclick = showLib;
+  function findSlotBySlug(slug) {
+    if (!slug) return null;
+    return slots.find((s) => {
+      const m = s._meta;
+      if (!m) return false;
+      return (
+        normalizeKey(m.slug) === slug ||
+        normalizeKey(m.label) === slug ||
+        normalizeKey(m.path) === slug
+      );
+    }) || null;
+  }
+
+  document.getElementById("lbBtn").onclick = () => showLib(true);
+
+  window.addEventListener("popstate", () => {
+    const slug = getRequestedSlug();
+    const matchSlot = findSlotBySlug(slug);
+    if (matchSlot && matchSlot._meta && matchSlot._meta.path) {
+      openBookImmediate(matchSlot, false);
+    } else {
+      showLib(false);
+    }
+  });
+
+  const initialSlug = getRequestedSlug();
+  if (initialSlug) {
+    const targetSlot = findSlotBySlug(initialSlug);
+    if (targetSlot && targetSlot._meta && targetSlot._meta.path) {
+      openBookImmediate(targetSlot, false);
+    } else if (targetSlot) {
+      nope(targetSlot);
+    }
+  }
   lib.onclick = (e) => {
     if (dragMoved) { dragMoved = false; return; }
     if (e.target === lib || e.target === shelf) unfocusBook();
