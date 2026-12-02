@@ -862,7 +862,7 @@ $("#th")[0].onclick = () => applyTheme(currentTheme, currentMode === "dark" ? "l
   function fetchNoteCached(meta) {
     if (!meta || !meta.path) return Promise.resolve("");
     if (noteCache.has(meta.path)) return noteCache.get(meta.path);
-    const p = fetch(APP_BASE + encodeURI(meta.path), { cache: "default" })
+    const p = fetch(APP_BASE + encodeURI(meta.path), { cache: "no-cache" })
       .then((res) => {
         if (!res.ok) throw new Error("HTTP " + res.status);
         return res.text();

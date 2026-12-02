@@ -290,7 +290,9 @@ Now that the `const` vs. `let` mental model is clear, answer the two quick check
 
 Answer
 
-1 - so we use it has a reusable latch2-  prints 4000
+1 - so we use it has a reusable latch
+
+2 - prints 4000
 
 You nailed both!
 
@@ -565,7 +567,7 @@ You are **90% of the way there!** Your variable setup, `const` vs. `let` choices
 
 Three small syntax details broke here:
 
-1. **Quote type:** You opened with a single quote (`'`) instead of a **backtick** (``` — the key above `Tab` and to the left of `1`). Remember: `${userName}` *only* works inside backticks `...`!
+1. **Quote type:** You opened with a single quote (`'`) instead of a **backtick** (`` ` `` — the key above `Tab` and to the left of `1`). Remember: `${userName}` *only* works inside backticks `...`!
 2. **Closing characters:** You never closed the string with a matching backtick `` ` `` or closed the function call with `);`.
 3. **Multi-line typing in the Browser Console:** In the Browser DevTools Console, pressing plain `Enter` tries to run the code immediately instead of adding a new line! To type multiple lines inside the Console, hold **`Shift + Enter`** at the end of each line, and only press plain **`Enter`** at the very end after `);`.
 
@@ -615,7 +617,7 @@ Look at what happened in your Console—you pasted the exact same code again wit
 
 ### Why It Still Gave an Error
 
-1. **Line 10 (`console.log ('Total`):** You used a normal single quote `'` instead of a **backtick** ``` (the key above `Tab` and to the left of `1`). Normal quotes `'` cannot span multiple lines and cannot read `${userName}`.
+1. **Line 10 (`console.log ('Total`):** You used a normal single quote `'` instead of a **backtick** `` ` `` (the key above `Tab` and to the left of `1`). Normal quotes `'` cannot span multiple lines and cannot read `${userName}`.
 2. **Line 12 (`Total expenses : ${totalExpenses}`):** You stopped typing before closing the backtick `` ` `` and closing `)`.
 3. **Browser Console `Enter` key:** In the Console, pressing plain `Enter` tries to run an unfinished line immediately. Hold **`Shift + Enter`** to go to the next line while typing, or type it in a simple text/notes box first and paste the whole block into the Console at once.
 
@@ -625,53 +627,25 @@ Look at what happened in your Console—you pasted the exact same code again wit
 
 1. **Reassign your `let` variable:** Right below `let sideIncome = 2000;`, add a line that updates it (e.g., `sideIncome = sideIncome + 1000;`).
 2. **Fix `netSavings` math:** Change `sideIncome - totalExpenses` so it includes `monthlyIncome` too: `(monthlyIncome + sideIncome) - totalExpenses`.
-3. **Use backticks (`` ` ``) on `console.log`: Replace `'` with ``` at the start, add lines for net savings and `savingsGoalMet`, and close the end with `);`.
+3. **Use backticks (`` ` ``) on `console.log`:** Replace `'` with `` ` `` at the start, add lines for net savings and `savingsGoalMet`, and close the end with `);`.
 4. **Run it in the Console:** Paste or type the complete block (using `Shift + Enter` for line breaks) and press `Enter`.
 
 Reply with your **updated code** and **the printed Console output**!
 
 Updated:
 
-const userName = "Sohm" ;
-
-const monthlyIncome = 50000 ;
-
+```js
+const userName = "Sohm";
+const monthlyIncome = 50000;
 const rentExpense = 9000;
+const foodExpense = 6000;
+const savingsGoalMet = true;
+let sideIncome = 2000;
 
-const foodExpense = 6000 ;
+const totalExpenses = rentExpense + foodExpense;
+const netSavings = (monthlyIncome + sideIncome) - totalExpenses;
 
-const savingsGoalMet = true ;
-
-let sideIncome = 2000 ;
-
-const totalExpenses = rentExpense + foodExpense ;
-
-const netSavings = (monthlyIncome + sideIncome) - totalExpenses ;
-
-console.log (`Total
-
+console.log(`Total
 Name : ${userName}
-
-Total expenses : ${totalExpenses} `);
-
-const userName = "Sohm" ;
-
-const monthlyIncome = 50000 ;
-
-const rentExpense = 9000;
-
-const foodExpense = 6000 ;
-
-const savingsGoalMet = true ;
-
-let sideIncome = 2000 ;
-
-const totalExpenses = rentExpense + foodExpense ;
-
-const netSavings = (monthlyIncome + sideIncome) - totalExpenses ;
-
-console.log (`Total
-
-Name : ${userName}
-
-Total expenses : ${totalExpenses} `);
+Total expenses : ${totalExpenses}`);
+```
