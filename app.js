@@ -1,742 +1,1063 @@
-(() => {
-  const THEME_KEY = "codex-theme";
+const $ = (s, e = document) => [...e.querySelectorAll(s)];
 
-  const els = {
-    pills: document.getElementById("notes-pills"),
-    noteBody: document.getElementById("note-body"),
-    lastUpdated: document.getElementById("last-updated"),
-    noteStats: document.getElementById("note-stats"),
-    footerFile: document.getElementById("footer-file-name"),
-    themeToggle: document.getElementById("theme-toggle"),
-    outlineToggle: document.getElementById("outline-toggle"),
-    outlinePopover: document.getElementById("outline-popover"),
-    outlineList: document.getElementById("outline-list"),
-    searchToggle: document.getElementById("search-toggle"),
-    searchBar: document.getElementById("search-bar"),
-    searchInput: document.getElementById("search-input"),
-    searchCount: document.getElementById("search-count"),
-    searchPrev: document.getElementById("search-prev"),
-    searchNext: document.getElementById("search-next"),
-    searchClose: document.getElementById("search-close"),
-    localFallback: document.getElementById("local-fallback"),
-    localFileInput: document.getElementById("local-file-input"),
-    scrollTopBtn: document.getElementById("scroll-top-btn"),
-    lightbox: document.getElementById("lightbox"),
-    lightboxImg: document.getElementById("lightbox-img"),
-    lightboxClose: document.getElementById("lightbox-close"),
-  };
+/* ============ Markdown -> Focus-Reading Sections Renderer ============ */
+function escapeHtml(str) {
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
 
-  let manifest = null;
-  let searchHits = [];
-  let searchIndex = -1;
-  let renderedHeadings = [];
-
-  /* ---------- Theme ---------- */
-  function initTheme() {
-    const saved = localStorage.getItem(THEME_KEY);
-    if (saved === "dark" || saved === "light") {
-      document.documentElement.setAttribute("data-theme", saved);
-    } else if (window.matchMedia) {
-      const mq = window.matchMedia("(prefers-color-scheme: dark)");
-      document.documentElement.setAttribute("data-theme", mq.matches ? "dark" : "light");
-      mq.addEventListener("change", (e) => {
-        if (!localStorage.getItem(THEME_KEY)) {
-          document.documentElement.setAttribute("data-theme", e.matches ? "dark" : "light");
-        }
-      });
-    }
+function sanitizeUrl(url) {
+  const trimmed = url.trim();
+  if (!trimmed) return "";
+  if (/^data:image\/(?:png|jpeg|jpg|gif|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
+    return trimmed;
   }
-
-  function toggleTheme() {
-    const current = document.documentElement.getAttribute("data-theme") || "light";
-    const next = current === "light" ? "dark" : "light";
-    document.documentElement.setAttribute("data-theme", next);
-    localStorage.setItem(THEME_KEY, next);
+  if (trimmed.startsWith("#") || trimmed.startsWith("./") || trimmed.startsWith("../")) {
+    return trimmed;
   }
-
-  /* ---------- Safe HTML & Markdown Renderer ---------- */
-  function escapeHtml(str) {
-    return str
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;")
-      .replace(/'/g, "&#39;");
-  }
-
-  function sanitizeUrl(url) {
-    const trimmed = url.trim();
-    if (!trimmed) return "";
-    if (/^data:image\/(?:png|jpeg|jpg|gif|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
-      return trimmed;
-    }
-    if (trimmed.startsWith("#") || trimmed.startsWith("./") || trimmed.startsWith("../")) {
-      return trimmed;
-    }
-    try {
-      const parsed = new URL(trimmed, window.location.href);
-      if (parsed.protocol === "http:" || parsed.protocol === "https:") {
-        return trimmed;
-      }
-    } catch {
-      return "";
-    }
+  try {
+    const parsed = new URL(trimmed, window.location.href);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") return trimmed;
+  } catch {
     return "";
   }
+  return "";
+}
 
-  function preprocessMarkdown(raw) {
-    const normalized = raw.replace(/\r\n?/g, "\n");
-    const lines = normalized.split("\n");
-    const out = [];
-
-    for (let i = 0; i < lines.length; i++) {
-      let line = lines[i];
-
-      if (line.includes("data:image/")) {
-        out.push(line);
-        continue;
-      }
-
-      line = line.replace(/<\/?span\b[^>]*>/gi, "");
-
-      if (/^\s*(?:#{1,6}\s*)?-{5,}\s*$/.test(line)) {
-        out.push("---");
-        continue;
-      }
-
-      if (line.trim() === "**" && out.length >= 2 && out[out.length - 1].trim() === "") {
-        const prev = out[out.length - 2];
-        if ((prev.match(/\*\*/g) || []).length % 2 === 1) {
-          out[out.length - 2] = prev + "**";
-          out.pop();
-          continue;
-        }
-      }
-
+function preprocessMarkdown(raw) {
+  const lines = raw.replace(/\r\n?/g, "\n").split("\n");
+  const out = [];
+  for (let i = 0; i < lines.length; i++) {
+    let line = lines[i];
+    if (line.includes("data:image/")) {
       out.push(line);
+      continue;
     }
-
-    return out;
-  }
-
-  function parseInline(text) {
-    if (!text) return "";
-    const trimmed = text.trim();
-    if (trimmed.startsWith("![") && trimmed.endsWith(")")) {
-      const mid = trimmed.indexOf("](");
-      if (mid > 1) {
-        const altRaw = trimmed.slice(2, mid);
-        const srcRaw = trimmed.slice(mid + 2, -1);
-        const safeSrc = sanitizeUrl(srcRaw);
-        if (safeSrc) {
-          const [altText, sizeHint] = altRaw.split("|");
-          const widthStyle = sizeHint && /^\d+(?:%|px)$/.test(sizeHint.trim())
-            ? ` style="width: ${sizeHint.trim()}"`
-            : "";
-          return `<img src="${escapeHtml(safeSrc)}" alt="${escapeHtml((altText || "Note image").trim())}" loading="lazy"${widthStyle} />`;
-        }
+    line = line.replace(/<\/?span\b[^>]*>/gi, "");
+    if (/^\s*(?:#{1,6}\s*)?-{5,}\s*$/.test(line)) {
+      out.push("---");
+      continue;
+    }
+    if (line.trim() === "**" && out.length >= 2 && out[out.length - 1].trim() === "") {
+      const prev = out[out.length - 2];
+      if ((prev.match(/\*\*/g) || []).length % 2 === 1) {
+        out[out.length - 2] = prev + "**";
+        out.pop();
+        continue;
       }
     }
-
-    const codeTokens = [];
-    let work = text.replace(/`([^`]+)`/g, (_, code) => {
-      const idx = codeTokens.length;
-      codeTokens.push(`<code>${escapeHtml(code)}</code>`);
-      return `\u0000CODE${idx}\u0000`;
-    });
-
-    const tagTokens = [];
-    work = work.replace(/<(\/?u|br\s*\/?)>/gi, (_, tag) => {
-      const idx = tagTokens.length;
-      const clean = tag.toLowerCase().startsWith("br") ? "<br />" : `<${tag.toLowerCase()}>`;
-      tagTokens.push(clean);
-      return `\u0000TAG${idx}\u0000`;
-    });
-
-    work = escapeHtml(work);
-
-    work = work.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_, alt, src) => {
-      const safeSrc = sanitizeUrl(src);
-      if (!safeSrc) return escapeHtml(alt);
-      const [altText, sizeHint] = alt.split("|");
-      const widthStyle = sizeHint && /^\d+(?:%|px)$/.test(sizeHint.trim())
-        ? ` style="width: ${sizeHint.trim()}"`
-        : "";
-      return `<img src="${escapeHtml(safeSrc)}" alt="${escapeHtml((altText || "").trim())}" loading="lazy"${widthStyle} />`;
-    });
-
-    work = work.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, label, href) => {
-      const safeHref = sanitizeUrl(href);
-      if (!safeHref) return label;
-      const external = /^https?:\/\//i.test(safeHref) ? ' target="_blank" rel="noopener noreferrer"' : "";
-      return `<a href="${escapeHtml(safeHref)}"${external}>${label}</a>`;
-    });
-
-    work = work.replace(/\*\*([^*]+?)\*\*/g, "<strong>$1</strong>");
-    work = work.replace(/__([^_]+?)__/g, "<strong>$1</strong>");
-    work = work.replace(/\*([^*\n]+?)\*/g, "<em>$1</em>");
-    work = work.replace(/(^|[\s(])_([^_\n]+?)_(?=[\s).,!?:;]|$)/g, "$1<em>$2</em>");
-    work = work.replace(/~~([^~]+?)~~/g, "<del>$1</del>");
-
-    work = work.replace(/\u0000TAG(\d+)\u0000/g, (_, i) => tagTokens[Number(i)]);
-    work = work.replace(/\u0000CODE(\d+)\u0000/g, (_, i) => codeTokens[Number(i)]);
-    return work;
+    out.push(line);
   }
+  return out;
+}
 
-  function slugify(text, seen) {
-    const base = text
-      .toLowerCase()
-      .replace(/<[^>]+>/g, "")
-      .replace(/[^a-z0-9\s-]/g, "")
-      .trim()
-      .replace(/\s+/g, "-") || "section";
-    const count = seen.get(base) || 0;
-    seen.set(base, count + 1);
-    return count === 0 ? base : `${base}-${count}`;
-  }
-
-  function parseTableRow(line) {
-    let s = line.trim();
-    if (s.startsWith("|")) s = s.slice(1);
-    if (s.endsWith("|")) s = s.slice(0, -1);
-    return s.split("|").map((c) => c.trim());
-  }
-
-  function isTableSeparator(line) {
-    const cells = parseTableRow(line);
-    return cells.length > 0 && cells.every((c) => /^:?-{2,}:?$/.test(c));
-  }
-
-  function renderMarkdown(raw) {
-    const lines = preprocessMarkdown(raw);
-    const html = [];
-    const headings = [];
-    const slugCounts = new Map();
-
-    let i = 0;
-    while (i < lines.length) {
-      const line = lines[i];
-      const trimmed = line.trim();
-
-      if (!trimmed) {
-        i++;
-        continue;
+function parseInline(text) {
+  if (!text) return "";
+  const trimmed = text.trim();
+  if (trimmed.startsWith("![") && trimmed.endsWith(")")) {
+    const mid = trimmed.indexOf("](");
+    if (mid > 1) {
+      const altRaw = trimmed.slice(2, mid);
+      const srcRaw = trimmed.slice(mid + 2, -1);
+      const safeSrc = sanitizeUrl(srcRaw);
+      if (safeSrc) {
+        const [altText, sizeHint] = altRaw.split("|");
+        const style = sizeHint && /^\d+(?:%|px)$/.test(sizeHint.trim())
+          ? ` style="width:${sizeHint.trim()}"`
+          : "";
+        return `<img src="${escapeHtml(safeSrc)}" alt="${escapeHtml((altText || "Note image").trim())}" loading="lazy"${style} />`;
       }
-
-      const fenceMatch = trimmed.match(/^(`{3,}|~{3,})\s*([a-zA-Z0-9_+-]*)/);
-      if (fenceMatch) {
-        const fence = fenceMatch[1];
-        const lang = fenceMatch[2] || "text";
-        const codeLines = [];
-        i++;
-        while (i < lines.length && !lines[i].trim().startsWith(fence[0].repeat(fence.length))) {
-          codeLines.push(lines[i]);
-          i++;
-        }
-        i++;
-        const codeText = escapeHtml(codeLines.join("\n"));
-        html.push(
-          `<div class="code-block-wrap">` +
-            `<div class="code-block-header"><span>${escapeHtml(lang)}</span>` +
-            `<button type="button" class="copy-code-btn" data-copy-code>Copy</button></div>` +
-            `<pre><code>${codeText}</code></pre>` +
-          `</div>`
-        );
-        continue;
-      }
-
-      if (/^(?:---+|___+|\*\*\*+)$/.test(trimmed)) {
-        html.push("<hr />");
-        i++;
-        continue;
-      }
-
-      const headingMatch = line.match(/^(#{1,6})\s+(.*)$/);
-      if (headingMatch) {
-        const level = headingMatch[1].length;
-        const text = headingMatch[2].trim();
-        const plain = text.replace(/[*_`~]/g, "").replace(/<[^>]+>/g, "").trim();
-
-        if (level === 1 && /^-[a-z0-9]{1,8}-$/i.test(plain)) {
-          html.push(`<div class="note-tag-chip">${escapeHtml(plain.replace(/^-|-$/g, "").toUpperCase())}</div>`);
-          i++;
-          continue;
-        }
-
-        const id = slugify(plain, slugCounts);
-        if (level <= 3 && plain) {
-          headings.push({ level, text: plain, id });
-        }
-        html.push(`<h${level} id="${escapeHtml(id)}">${parseInline(text)}</h${level}>`);
-        i++;
-        continue;
-      }
-
-      if (trimmed.startsWith(">")) {
-        const quoteLines = [];
-        while (i < lines.length && lines[i].trim().startsWith(">")) {
-          quoteLines.push(lines[i].replace(/^\s*>\s?/, ""));
-          i++;
-        }
-        const inner = renderMarkdown(quoteLines.join("\n")).html;
-        html.push(`<blockquote>${inner}</blockquote>`);
-        continue;
-      }
-
-      if (trimmed.startsWith("|") && i + 1 < lines.length && isTableSeparator(lines[i + 1])) {
-        const headers = parseTableRow(line);
-        const sep = parseTableRow(lines[i + 1]);
-        const aligns = sep.map((c) => {
-          if (c.startsWith(":") && c.endsWith(":")) return "center";
-          if (c.endsWith(":")) return "right";
-          return "left";
-        });
-        i += 2;
-        const rows = [];
-        while (i < lines.length && lines[i].trim().startsWith("|")) {
-          rows.push(parseTableRow(lines[i]));
-          i++;
-        }
-        let tableHtml = `<div class="table-wrap"><table><thead><tr>`;
-        headers.forEach((h, idx) => {
-          tableHtml += `<th style="text-align:${aligns[idx] || "left"}">${parseInline(h)}</th>`;
-        });
-        tableHtml += `</tr></thead><tbody>`;
-        rows.forEach((r) => {
-          tableHtml += `<tr>`;
-          headers.forEach((_, idx) => {
-            tableHtml += `<td style="text-align:${aligns[idx] || "left"}">${parseInline(r[idx] || "")}</td>`;
-          });
-          tableHtml += `</tr>`;
-        });
-        tableHtml += `</tbody></table></div>`;
-        html.push(tableHtml);
-        continue;
-      }
-
-      const listMatch = line.match(/^(\s*)([-*+]|\d+\.)\s+(.*)$/);
-      if (listMatch) {
-        const { listHtml, nextIndex } = parseList(lines, i);
-        html.push(listHtml);
-        i = nextIndex;
-        continue;
-      }
-
-      if (trimmed.startsWith("![") && trimmed.endsWith(")")) {
-        html.push(parseInline(trimmed));
-        i++;
-        continue;
-      }
-
-      const paraLines = [];
-      while (i < lines.length) {
-        const cur = lines[i];
-        const curTrim = cur.trim();
-        if (!curTrim) break;
-        if (
-          /^(?:#{1,6}\s|```|~~~|>|[-*+]\s|\d+\.\s|(?:---+|___+|\*\*\*+)$)/.test(curTrim) ||
-          curTrim.startsWith("![") ||
-          (curTrim.startsWith("|") && i + 1 < lines.length && isTableSeparator(lines[i + 1]))
-        ) {
-          break;
-        }
-        paraLines.push(cur.replace(/\s{2,}$/, "<br />"));
-        i++;
-      }
-      html.push(`<p>${parseInline(paraLines.join(" "))}</p>`);
     }
-
-    return { html: html.join("\n"), headings };
   }
 
-  function parseList(lines, startIndex) {
-    const firstMatch = lines[startIndex].match(/^(\s*)([-*+]|\d+\.)\s+(.*)$/);
-    const baseIndent = firstMatch[1].length;
-    const isOrdered = /^\d+\./.test(firstMatch[2]);
-    const tag = isOrdered ? "ol" : "ul";
-    let html = `<${tag}>`;
-    let i = startIndex;
+  const codeTokens = [];
+  let work = text.replace(/`([^`]+)`/g, (_, code) => {
+    const idx = codeTokens.length;
+    codeTokens.push(`<code>${escapeHtml(code)}</code>`);
+    return `\u0000CODE${idx}\u0000`;
+  });
 
-    while (i < lines.length) {
-      const line = lines[i];
-      if (!line.trim()) {
-        if (i + 1 < lines.length && lines[i + 1].match(/^(\s*)([-*+]|\d+\.)\s+/)) {
-          i++;
-          continue;
-        }
-        break;
-      }
+  const tagTokens = [];
+  work = work.replace(/<(\/?u|br\s*\/?)>/gi, (_, tag) => {
+    const idx = tagTokens.length;
+    tagTokens.push(tag.toLowerCase().startsWith("br") ? "<br />" : `<${tag.toLowerCase()}>`);
+    return `\u0000TAG${idx}\u0000`;
+  });
 
-      const m = line.match(/^(\s*)([-*+]|\d+\.)\s+(.*)$/);
-      if (!m) break;
+  work = escapeHtml(work);
 
-      const indent = m[1].length;
-      const itemOrdered = /^\d+\./.test(m[2]);
+  work = work.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_, alt, src) => {
+    const safeSrc = sanitizeUrl(src);
+    if (!safeSrc) return escapeHtml(alt);
+    const [altText, sizeHint] = alt.split("|");
+    const style = sizeHint && /^\d+(?:%|px)$/.test(sizeHint.trim())
+      ? ` style="width:${sizeHint.trim()}"`
+      : "";
+    return `<img src="${escapeHtml(safeSrc)}" alt="${escapeHtml((altText || "").trim())}" loading="lazy"${style} />`;
+  });
 
-      if (indent < baseIndent) break;
-      if (indent > baseIndent) {
-        const nested = parseList(lines, i);
-        if (html.endsWith("</li>")) {
-          html = html.slice(0, -5) + nested.listHtml + "</li>";
-        } else {
-          html += nested.listHtml;
-        }
-        i = nested.nextIndex;
+  work = work.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, label, href) => {
+    const safeHref = sanitizeUrl(href);
+    if (!safeHref) return label;
+    const ext = /^https?:\/\//i.test(safeHref) ? ' target="_blank" rel="noopener noreferrer"' : "";
+    return `<a href="${escapeHtml(safeHref)}"${ext}>${label}</a>`;
+  });
+
+  work = work.replace(/\*\*([^*]+?)\*\*/g, "<strong>$1</strong>");
+  work = work.replace(/__([^_]+?)__/g, "<strong>$1</strong>");
+  work = work.replace(/\*([^*\n]+?)\*/g, "<em>$1</em>");
+  work = work.replace(/(^|[\s(])_([^_\n]+?)_(?=[\s).,!?:;]|$)/g, "$1<em>$2</em>");
+  work = work.replace(/~~([^~]+?)~~/g, "<del>$1</del>");
+
+  work = work.replace(/\u0000TAG(\d+)\u0000/g, (_, i) => tagTokens[Number(i)]);
+  work = work.replace(/\u0000CODE(\d+)\u0000/g, (_, i) => codeTokens[Number(i)]);
+  return work;
+}
+
+function parseTableRow(line) {
+  let s = line.trim();
+  if (s.startsWith("|")) s = s.slice(1);
+  if (s.endsWith("|")) s = s.slice(0, -1);
+  return s.split("|").map((c) => c.trim());
+}
+
+function isTableSeparator(line) {
+  const cells = parseTableRow(line);
+  return cells.length > 0 && cells.every((c) => /^:?-{2,}:?$/.test(c));
+}
+
+function parseList(lines, startIndex) {
+  const firstMatch = lines[startIndex].match(/^(\s*)([-*+]|\d+\.)\s+(.*)$/);
+  const baseIndent = firstMatch[1].length;
+  const isOrdered = /^\d+\./.test(firstMatch[2]);
+  const tag = isOrdered ? "ol" : "ul";
+  let html = `<${tag} class="b">`;
+  let i = startIndex;
+
+  while (i < lines.length) {
+    const line = lines[i];
+    if (!line.trim()) {
+      if (i + 1 < lines.length && lines[i + 1].match(/^(\s*)([-*+]|\d+\.)\s+/)) {
+        i++;
         continue;
       }
-      if (itemOrdered !== isOrdered) break;
+      break;
+    }
+    const m = line.match(/^(\s*)([-*+]|\d+\.)\s+(.*)$/);
+    if (!m) break;
+    const indent = m[1].length;
+    const itemOrdered = /^\d+\./.test(m[2]);
+    if (indent < baseIndent) break;
+    if (indent > baseIndent) {
+      const nested = parseList(lines, i);
+      if (html.endsWith("</li>")) html = html.slice(0, -5) + nested.listHtml.replace(`class="b"`, "") + "</li>";
+      else html += nested.listHtml;
+      i = nested.nextIndex;
+      continue;
+    }
+    if (itemOrdered !== isOrdered) break;
 
-      let content = m[3];
-      const taskMatch = content.match(/^\[( |x|X)\]\s+(.*)$/);
+    let content = m[3];
+    const taskMatch = content.match(/^\[( |x|X)\]\s+(.*)$/);
+    i++;
+    while (i < lines.length && lines[i].trim() && !lines[i].match(/^(\s*)([-*+]|\d+\.)\s+/) && !lines[i].trim().startsWith("#")) {
+      const contIndent = lines[i].match(/^(\s*)/)[1].length;
+      if (contIndent <= baseIndent) break;
+      content += " " + lines[i].trim();
       i++;
+    }
+    if (taskMatch) {
+      const box = taskMatch[1].toLowerCase() === "x" ? "☑" : "☐";
+      html += `<li>${box} ${parseInline(taskMatch[2])}</li>`;
+    } else {
+      html += `<li>${parseInline(content)}</li>`;
+    }
+  }
+  html += `</${tag}>`;
+  return { listHtml: html, nextIndex: i };
+}
 
-      while (i < lines.length && lines[i].trim() && !lines[i].match(/^(\s*)([-*+]|\d+\.)\s+/) && !lines[i].trim().startsWith("#")) {
-        const contIndent = lines[i].match(/^(\s*)/)[1].length;
-        if (contIndent <= baseIndent) break;
-        content += " " + lines[i].trim();
+function makeShortNavLabel(rawTitle, index) {
+  const clean = rawTitle.replace(/^Day\s+\d+\s*[—-]\s*/i, "").trim();
+  const unit = clean.match(/^Unit\s+(\d+)/i);
+  if (unit) return { id: `unit${unit[1]}`, kick: `Unit ${unit[1]}`, nav: `Unit ${unit[1]}` };
+  if (/End-of-Day Report/i.test(clean)) return { id: "report", kick: "Report", nav: "Report" };
+  if (/Job Radar/i.test(clean)) return { id: "radar", kick: "Radar", nav: "Job Radar" };
+  if (/^Part\s+([IVX]+)/i.test(clean)) {
+    const m = clean.match(/^Part\s+([IVX]+)/i);
+    return { id: `part-${m[1].toLowerCase()}`, kick: `Part ${m[1]}`, nav: `Part ${m[1]}` };
+  }
+  if (/Best Prompts/i.test(clean)) return { id: "prompts", kick: "Prompts", nav: "Prompts" };
+  if (/^Day\s+\d+$/i.test(clean)) return { id: "python", kick: "Python", nav: "Python" };
+  const slug = clean.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || `sec-${index}`;
+  const short = clean.split(/[:—-]/)[0].trim().slice(0, 18);
+  return { id: slug, kick: short || "Notes", nav: short || `Section ${index}` };
+}
+
+function renderNoteToReader(raw, meta = {}) {
+  const lines = preprocessMarkdown(raw);
+  let eyebrow = meta.updated || "Notes";
+  let startIdx = 0;
+
+  // Detect leading date / tag lines like "# 1 December 26" and "# -c-"
+  while (startIdx < lines.length && startIdx < 6) {
+    const t = lines[startIdx].trim();
+    if (!t) { startIdx++; continue; }
+    if (startIdx === 0 && /^#\s+/.test(t)) {
+      eyebrow = t.replace(/^#\s+/, "").trim();
+      startIdx++;
+      continue;
+    }
+    if (/^#\s+-[a-z0-9]{1,8}-$/i.test(t)) {
+      startIdx++;
+      continue;
+    }
+    break;
+  }
+
+  document.getElementById("hero-eyebrow").textContent = eyebrow;
+  const label = meta.label || "Day 1";
+  document.getElementById("hero-title").innerHTML = `${escapeHtml(label)}.<br>Notes.`;
+  document.title = `${label} — Read`;
+
+  const sections = [];
+  let current = null;
+  const usedIds = new Set();
+
+  function openSection(titleText) {
+    if (current) sections.push(current);
+    const info = makeShortNavLabel(titleText, sections.length + 1);
+    let id = info.id;
+    let n = 2;
+    while (usedIds.has(id)) { id = `${info.id}-${n++}`; }
+    usedIds.add(id);
+    current = { id, kick: info.kick, nav: info.nav, parts: [] };
+    current.parts.push(`<span class="kick">${escapeHtml(info.kick)}</span>`);
+    current.parts.push(`<h1 class="b">${parseInline(titleText)}</h1>`);
+  }
+
+  function ensureSection() {
+    if (!current) {
+      current = { id: "notes", kick: label, nav: label, parts: [`<span class="kick">${escapeHtml(label)}</span>`] };
+    }
+  }
+
+  let i = startIdx;
+  while (i < lines.length) {
+    const line = lines[i];
+    const trimmed = line.trim();
+    if (!trimmed) { i++; continue; }
+
+    // Detect exported Unit 2 bold-heading line in day 1.md ("**Unit 2: ...")
+    const unit2Match = trimmed.match(/^\*\*(Unit\s+\d+:[^*]+)\*\*\s*$/i);
+    if (unit2Match) {
+      openSection(unit2Match[1]);
+      i++;
+      continue;
+    }
+
+    const fenceMatch = trimmed.match(/^(`{3,}|~{3,})\s*([a-zA-Z0-9_+-]*)/);
+    if (fenceMatch) {
+      ensureSection();
+      const fence = fenceMatch[1];
+      const codeLines = [];
+      i++;
+      while (i < lines.length && !lines[i].trim().startsWith(fence[0].repeat(fence.length))) {
+        codeLines.push(lines[i]);
         i++;
       }
+      i++;
+      current.parts.push(`<pre class="b"><code>${escapeHtml(codeLines.join("\n"))}</code></pre>`);
+      continue;
+    }
 
-      if (taskMatch) {
-        const checked = taskMatch[1].toLowerCase() === "x" ? " checked" : "";
-        html += `<li class="task-item"><input type="checkbox" disabled${checked} aria-label="Task item" /><span>${parseInline(taskMatch[2])}</span></li>`;
-      } else {
-        html += `<li>${parseInline(content)}</li>`;
+    if (/^(?:---+|___+|\*\*\*+)$/.test(trimmed)) {
+      ensureSection();
+      current.parts.push("<hr />");
+      i++;
+      continue;
+    }
+
+    const hMatch = line.match(/^(#{1,6})\s+(.*)$/);
+    if (hMatch) {
+      const level = hMatch[1].length;
+      const text = hMatch[2].trim();
+      const plain = text.replace(/[*_`~]/g, "").replace(/<[^>]+>/g, "").trim();
+      if (level === 1 && !/^-[a-z0-9]{1,8}-$/i.test(plain)) {
+        openSection(text);
+      } else if (plain && !/^-[a-z0-9]{1,8}-$/i.test(plain)) {
+        ensureSection();
+        const tag = `h${Math.min(4, level)}`;
+        current.parts.push(`<${tag} class="b">${parseInline(text)}</${tag}>`);
       }
+      i++;
+      continue;
     }
 
-    html += `</${tag}>`;
-    return { listHtml: html, nextIndex: i };
-  }
-
-  /* ---------- UI & Note Loading ---------- */
-  function renderPills(notes) {
-    els.pills.innerHTML = "";
-    notes.forEach((note) => {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "note-nav-link";
-      btn.dataset.notePath = note.path;
-      btn.textContent = note.label || note.path;
-      btn.addEventListener("click", () => loadNote(note.path, true));
-      els.pills.appendChild(btn);
-    });
-  }
-
-  function updateActivePill(path) {
-    els.pills.querySelectorAll(".note-nav-link").forEach((btn) => {
-      const active = btn.dataset.notePath === path;
-      btn.classList.toggle("is-active", active);
-      if (active) {
-        btn.setAttribute("aria-current", "page");
-      } else {
-        btn.removeAttribute("aria-current");
+    if (trimmed.startsWith(">")) {
+      ensureSection();
+      const qLines = [];
+      while (i < lines.length && lines[i].trim().startsWith(">")) {
+        qLines.push(lines[i].replace(/^\s*>\s?/, ""));
+        i++;
       }
-    });
-  }
-
-  function closeOutline(restoreFocus = false) {
-    if (els.outlinePopover.hidden) return;
-    els.outlinePopover.hidden = true;
-    els.outlineToggle.setAttribute("aria-expanded", "false");
-    if (restoreFocus) els.outlineToggle.focus();
-  }
-
-  function renderOutline(headings, wordCount) {
-    const mins = Math.max(1, Math.round(wordCount / 220));
-    els.noteStats.textContent = `${wordCount.toLocaleString()} words · ${mins} min`;
-    els.outlineList.innerHTML = "";
-    renderedHeadings = headings;
-
-    if (!headings.length) {
-      els.outlineList.innerHTML = `<li class="outline-link depth-3">No headings</li>`;
-      return;
+      current.parts.push(`<blockquote class="b"><p>${parseInline(qLines.join(" "))}</p></blockquote>`);
+      continue;
     }
-    headings.forEach((h) => {
-      const li = document.createElement("li");
-      const a = document.createElement("a");
-      a.className = `outline-link depth-${h.level}`;
-      a.href = `#${h.id}`;
-      a.dataset.headingId = h.id;
-      a.textContent = h.text;
-      a.addEventListener("click", () => closeOutline(false));
-      li.appendChild(a);
-      els.outlineList.appendChild(li);
-    });
-  }
 
-  function updateActiveOutlineItem() {
-    if (!renderedHeadings.length || els.outlinePopover.hidden) return;
-    let currentId = renderedHeadings[0].id;
-    for (const h of renderedHeadings) {
-      const el = document.getElementById(h.id);
-      if (el && el.getBoundingClientRect().top <= 120) {
-        currentId = h.id;
+    if (trimmed.startsWith("|") && i + 1 < lines.length && isTableSeparator(lines[i + 1])) {
+      ensureSection();
+      const headers = parseTableRow(line);
+      i += 2;
+      const rows = [];
+      while (i < lines.length && lines[i].trim().startsWith("|")) {
+        rows.push(parseTableRow(lines[i]));
+        i++;
       }
+      let tHtml = `<div class="tw b"><table><thead><tr>${headers.map((h) => `<th>${parseInline(h)}</th>`).join("")}</tr></thead><tbody>`;
+      rows.forEach((r) => {
+        tHtml += `<tr>${headers.map((_, idx) => `<td>${parseInline(r[idx] || "")}</td>`).join("")}</tr>`;
+      });
+      tHtml += `</tbody></table></div>`;
+      current.parts.push(tHtml);
+      continue;
     }
-    els.outlineList.querySelectorAll(".outline-link").forEach((link) => {
-      if (link.dataset.headingId === currentId) {
-        link.setAttribute("aria-current", "location");
-      } else {
-        link.removeAttribute("aria-current");
-      }
+
+    if (line.match(/^(\s*)([-*+]|\d+\.)\s+(.*)$/)) {
+      ensureSection();
+      const { listHtml, nextIndex } = parseList(lines, i);
+      current.parts.push(listHtml);
+      i = nextIndex;
+      continue;
+    }
+
+    if (trimmed.startsWith("![") && trimmed.endsWith(")")) {
+      ensureSection();
+      current.parts.push(`<p class="b">${parseInline(trimmed)}</p>`);
+      i++;
+      continue;
+    }
+
+    ensureSection();
+    const paraLines = [];
+    while (i < lines.length) {
+      const cur = lines[i];
+      const curTrim = cur.trim();
+      if (!curTrim) break;
+      if (
+        /^(?:#{1,6}\s|```|~~~|>|[-*+]\s|\d+\.\s|(?:---+|___+|\*\*\*+)$)/.test(curTrim) ||
+        /^\*\*Unit\s+\d+:/i.test(curTrim) ||
+        curTrim.startsWith("![") ||
+        (curTrim.startsWith("|") && i + 1 < lines.length && isTableSeparator(lines[i + 1]))
+      ) break;
+      paraLines.push(cur);
+      i++;
+    }
+    current.parts.push(`<p class="b">${parseInline(paraLines.join(" "))}</p>`);
+  }
+
+  if (current) sections.push(current);
+
+  const sectionsHost = document.getElementById("note-sections");
+  sectionsHost.innerHTML =
+    sections.map((s) => `<section id="${escapeHtml(s.id)}">${s.parts.join("\n")}</section>`).join("\n") +
+    `<p class="b" style="margin-top:16vh;text-align:center;font-weight:600;font-size:1.3em">Done ${escapeHtml(label)} ✓</p>`;
+
+  const navHost = document.getElementById("nav-links");
+  navHost.innerHTML = sections
+    .slice(0, 10)
+    .map((s) => `<a href="#${escapeHtml(s.id)}">${escapeHtml(s.nav)}</a>`)
+    .join("");
+
+  refreshFocusBlocks();
+}
+
+/* ============ Focus Reading ============ */
+let bl = [];
+let tk = 0;
+function refreshFocusBlocks() {
+  bl = $(".b");
+  bl.forEach((e) => {
+    e.addEventListener("click", () => {
+      if (!getSelection().toString()) e.scrollIntoView({ block: "center" });
     });
+  });
+  focus();
+}
+
+function focus() {
+  tk = 0;
+  const c = innerHeight * 0.42;
+  let best = null;
+  let bd = 1e9;
+  for (const e of bl) {
+    const r = e.getBoundingClientRect();
+    if (r.bottom < 0 || r.top > innerHeight) continue;
+    const d = r.top <= c && r.bottom >= c ? 0 : Math.min(Math.abs(r.top - c), Math.abs(r.bottom - c));
+    if (d < bd) { bd = d; best = e; }
   }
+  bl.forEach((e) => e.classList.toggle("on", e === best));
+  const h = document.documentElement;
+  const maxScroll = Math.max(1, h.scrollHeight - innerHeight);
+  document.getElementById("bar").style.width = Math.min(100, Math.max(0, (scrollY / maxScroll) * 100)) + "%";
+  let cur = null;
+  $("section").forEach((s) => {
+    if (s.getBoundingClientRect().top < innerHeight * 0.4) cur = s.id;
+  });
+  $("#nav a").forEach((a) => a.classList.toggle("on", a.getAttribute("href") === "#" + cur));
+}
 
-  function displayMarkdown(raw, meta = {}) {
-    const { html, headings } = renderMarkdown(raw);
-    els.noteBody.innerHTML = html;
-    els.localFallback.hidden = true;
+addEventListener("scroll", () => { tk || (tk = requestAnimationFrame(focus)); }, { passive: true });
+addEventListener("resize", focus);
 
-    const plainWords = raw
-      .replace(/data:image\/[^\s)]+/g, "")
-      .trim()
-      .split(/\s+/)
-      .filter(Boolean).length;
-    renderOutline(headings, plainWords);
+/* ============ Selection Popover ============ */
+const cols = ["#ffc83d", "#98989f", "#ff5a6a", "#a855f7", "#22d3ee", "#6366f1", "#f472b6", "#34d399", "#ff9f43", "#60a5fa"];
+const pop = $("#pop")[0];
+const g = $(".g", pop)[0];
+let rng = null;
 
-    const fileName = meta.path || meta.label || "note";
-    els.footerFile.textContent = fileName;
-    if (meta.updated) {
-      els.lastUpdated.textContent = `Updated ${meta.updated}`;
-    }
-    document.title = `${meta.label || fileName} — Codex`;
-
-    if (window.location.hash && window.location.hash.length > 1) {
-      const target = document.getElementById(decodeURIComponent(window.location.hash.slice(1)));
-      if (target) target.scrollIntoView();
-    }
-  }
-
-  async function loadNote(path, pushHistory = false) {
-    updateActivePill(path);
-    clearSearch();
-    els.noteBody.innerHTML = `<p class="loading-status">Loading…</p>`;
-
+cols.forEach((c) => {
+  const i = document.createElement("i");
+  i.style.background = c;
+  i.onmousedown = (e) => e.preventDefault();
+  i.onclick = () => {
+    if (!rng) return;
     try {
-      const res = await fetch(encodeURI(path), { cache: "no-store" });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const text = await res.text();
-      const meta = manifest?.notes?.find((n) => n.path === path) || { path };
-      displayMarkdown(text, meta);
-
-      if (pushHistory) {
-        const url = new URL(window.location.href);
-        url.searchParams.set("note", path);
-        url.hash = "";
-        history.replaceState(null, "", url.toString());
-      }
-    } catch (err) {
-      if (window.location.protocol === "file:") {
-        els.noteBody.innerHTML = "";
-        els.localFallback.hidden = false;
-      } else {
-        els.noteBody.innerHTML = `<p>Could not load <code>${escapeHtml(path)}</code> (${escapeHtml(String(err))}).</p>`;
-      }
+      const m = document.createElement("mark");
+      m.style.background = c + "66";
+      rng.surroundContents(m);
+    } catch (_) {
+      const f = rng.extractContents();
+      const m = document.createElement("mark");
+      m.style.background = c + "66";
+      m.appendChild(f);
+      rng.insertNode(m);
     }
+    getSelection().removeAllRanges();
+    hide();
+  };
+  g.appendChild(i);
+});
+
+function hide() {
+  pop.classList.remove("s");
+  setTimeout(() => { if (!pop.classList.contains("s")) pop.style.display = "none"; }, 200);
+}
+
+function toast(t) {
+  const e = $("#toast")[0];
+  e.textContent = t;
+  e.classList.add("s");
+  setTimeout(() => e.classList.remove("s"), 1400);
+}
+
+document.addEventListener("selectionchange", () => {
+  const s = getSelection();
+  if (!s.rangeCount || s.isCollapsed || !s.anchorNode || !s.anchorNode.parentElement?.closest("main")) {
+    hide();
+    return;
+  }
+  rng = s.getRangeAt(0);
+  const r = rng.getBoundingClientRect();
+  pop.style.display = "block";
+  const w = pop.offsetWidth / 2 + 12;
+  pop.style.left = Math.min(Math.max(r.left + r.width / 2 + scrollX, w), innerWidth - w) + "px";
+  pop.style.top = Math.max(r.top + scrollY - 12, pop.offsetHeight + 70) + "px";
+  requestAnimationFrame(() => pop.classList.add("s"));
+});
+
+$("#cp")[0].onmousedown = $("#rm")[0].onmousedown = (e) => e.preventDefault();
+$("#cp")[0].onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(getSelection().toString());
+    toast("Copied");
+  } catch (_) {
+    toast("Copy not available");
+  }
+};
+$("#rm")[0].onclick = () => {
+  if (!rng) return;
+  $("mark").forEach((m) => {
+    if (rng.intersectsNode(m)) m.replaceWith(...m.childNodes);
+  });
+  getSelection().removeAllRanges();
+};
+
+/* ============ Theme & Apple Books Aa Panel ============ */
+let currentMode = matchMedia("(prefers-color-scheme:dark)").matches ? "dark" : "light";
+let currentTheme = "original";
+const fonts = [
+  { name: "Original", val: "var(--sf)" },
+  { name: "New York", val: 'Georgia, "New York", "Times New Roman", serif' },
+  { name: "Mono", val: 'ui-monospace, "SF Mono", Menlo, monospace' },
+  { name: "Rounded", val: 'ui-rounded, "SF Pro Rounded", Inter, sans-serif' },
+];
+let fontIdx = 0;
+
+function applyTheme(theme, mode = currentMode) {
+  currentTheme = theme;
+  currentMode = mode;
+  document.documentElement.dataset.mode = mode;
+  document.documentElement.dataset.theme = theme === "original" ? mode : theme;
+  $(".ab-card").forEach((c) => c.classList.toggle("on", c.dataset.t === theme));
+  if (theme === "bold") {
+    document.getElementById("ab-bold-sw").classList.add("on");
+    document.documentElement.style.setProperty("--fw", "600");
+  } else if (!document.getElementById("ab-bold-sw").dataset.manual) {
+    document.getElementById("ab-bold-sw").classList.remove("on");
+    document.documentElement.style.removeProperty("--fw");
+  }
+  document.getElementById("ab-font-lbl").textContent = theme === "paper" ? "Paper Serif" : fonts[fontIdx].name;
+}
+
+$("#th")[0].onclick = () => applyTheme(currentTheme, currentMode === "dark" ? "light" : "dark");
+
+(function initAaPanel() {
+  const btn = document.getElementById("adj-btn");
+  const panel = document.getElementById("adj-panel");
+  const briSl = document.getElementById("ab-bri-sl");
+  const lhSl = document.getElementById("ab-lh-sl");
+  const lsSl = document.getElementById("ab-ls-sl");
+  const lhVal = document.getElementById("ab-lh-val");
+  const lsVal = document.getElementById("ab-ls-val");
+  const boldSw = document.getElementById("ab-bold-sw");
+  const custSw = document.getElementById("ab-cust-sw");
+  const fontLbl = document.getElementById("ab-font-lbl");
+  let scale = 100;
+
+  function updateScale(next) {
+    scale = Math.min(145, Math.max(80, next));
+    document.documentElement.style.setProperty("--fs", "calc(clamp(18px, 4.4vw, 21px) * " + scale / 100 + ")");
+    requestAnimationFrame(focus);
   }
 
-  async function initManifest() {
-    if (window.location.protocol === "file:") {
-      els.noteBody.innerHTML = "";
-      els.localFallback.hidden = false;
-      return;
-    }
-    try {
-      const res = await fetch("notes-manifest.json", { cache: "no-store" });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      manifest = await res.json();
-      if (manifest.updated) {
-        els.lastUpdated.textContent = `Updated ${manifest.updated}`;
-      }
-      const notes = manifest.notes || [];
-      renderPills(notes);
-      if (!notes.length) {
-        els.noteBody.innerHTML = `<p>No Markdown notes found yet.</p>`;
-        return;
-      }
-      const requested = new URLSearchParams(window.location.search).get("note");
-      const initial = notes.find((n) => n.path === requested) || notes[0];
-      await loadNote(initial.path, false);
-    } catch {
-      await loadNote("day 1.md", false);
-    }
+  btn.onclick = (e) => {
+    e.stopPropagation();
+    panel.classList.toggle("open");
+  };
+  panel.onclick = (e) => e.stopPropagation();
+  document.addEventListener("click", () => panel.classList.remove("open"));
+
+  document.getElementById("sz-dec").onclick = () => updateScale(scale - 8);
+  document.getElementById("sz-inc").onclick = () => updateScale(scale + 8);
+  document.getElementById("ab-mode").onclick = () => applyTheme(currentTheme, currentMode === "dark" ? "light" : "dark");
+  briSl.oninput = () => document.documentElement.style.setProperty("--bri", (briSl.value / 100).toFixed(2));
+  $(".ab-card").forEach((c) => { c.onclick = () => applyTheme(c.dataset.t, currentMode); });
+  document.getElementById("ab-open-cust").onclick = () => panel.classList.add("cust");
+  document.getElementById("ab-close-cust").onclick = () => panel.classList.remove("cust");
+
+  document.getElementById("ab-font-btn").onclick = () => {
+    fontIdx = (fontIdx + 1) % fonts.length;
+    fontLbl.textContent = fonts[fontIdx].name;
+    document.documentElement.style.setProperty("--font", fonts[fontIdx].val);
+  };
+
+  boldSw.onclick = () => {
+    const on = boldSw.classList.toggle("on");
+    boldSw.dataset.manual = "1";
+    boldSw.setAttribute("aria-checked", on);
+    document.documentElement.style.setProperty("--fw", on ? "600" : "400");
+  };
+
+  function applyCustomSpacing() {
+    const on = custSw.classList.contains("on");
+    const lh = on ? parseFloat(lhSl.value).toFixed(2) : "1.60";
+    const ls = on ? parseInt(lsSl.value, 10) : 0;
+    lhVal.textContent = lh;
+    lsVal.textContent = ls + "%";
+    document.documentElement.style.setProperty("--lh", lh);
+    document.documentElement.style.setProperty("--ls", ls === 0 ? "-.011em" : ls * 0.005 + "em");
+    requestAnimationFrame(focus);
   }
 
-  /* ---------- Search ---------- */
-  function clearSearch() {
-    els.noteBody.querySelectorAll("mark.search-hit").forEach((mark) => {
-      const parent = mark.parentNode;
-      parent.replaceChild(document.createTextNode(mark.textContent), mark);
-      parent.normalize();
-    });
-    searchHits = [];
-    searchIndex = -1;
-    els.searchCount.textContent = "";
+  custSw.onclick = () => {
+    const on = custSw.classList.toggle("on");
+    custSw.setAttribute("aria-checked", on);
+    applyCustomSpacing();
+  };
+  lhSl.oninput = () => { if (!custSw.classList.contains("on")) custSw.classList.add("on"); applyCustomSpacing(); };
+  lsSl.oninput = () => { if (!custSw.classList.contains("on")) custSw.classList.add("on"); applyCustomSpacing(); };
+
+  document.getElementById("ab-reset").onclick = () => {
+    scale = 100; updateScale(100);
+    briSl.value = 100; document.documentElement.style.setProperty("--bri", "1");
+    fontIdx = 0; fontLbl.textContent = "Original"; document.documentElement.style.removeProperty("--font");
+    boldSw.classList.remove("on"); delete boldSw.dataset.manual; document.documentElement.style.removeProperty("--fw");
+    lhSl.value = 1.60; lsSl.value = 0; custSw.classList.add("on"); applyCustomSpacing();
+    applyTheme("original", currentMode);
+    toast("Layout reset");
+  };
+
+  applyTheme("original", currentMode);
+})();
+
+/* ============ Image Viewer (pinch / double-tap / wheel zoom) ============ */
+(function initLightbox() {
+  const lb = document.createElement("div");
+  lb.id = "lb";
+  const im = document.createElement("img");
+  lb.appendChild(im);
+  document.body.appendChild(lb);
+
+  let z = 1, x = 0, y = 0, pts = new Map(), d0 = 0, z0 = 1, moved = false, sx = 0, sy = 0, lastTap = 0;
+  const apply = () => {
+    lb.style.setProperty("--z", z);
+    lb.style.setProperty("--x", x / z + "px");
+    lb.style.setProperty("--y", y / z + "px");
+  };
+  const reset = () => { z = 1; x = y = 0; apply(); };
+  function open(src, alt) {
+    im.src = src; im.alt = alt || ""; reset();
+    lb.classList.remove("d"); lb.classList.add("s");
+    document.documentElement.style.overflow = "hidden";
   }
-
-  function runSearch(query) {
-    clearSearch();
-    const q = query.trim();
-    if (!q) return;
-
-    const lower = q.toLowerCase();
-    const walker = document.createTreeWalker(els.noteBody, NodeFilter.SHOW_TEXT, {
-      acceptNode(node) {
-        if (!node.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
-        if (node.parentElement.closest("pre, code, script, style")) return NodeFilter.FILTER_REJECT;
-        return node.nodeValue.toLowerCase().includes(lower)
-          ? NodeFilter.FILTER_ACCEPT
-          : NodeFilter.FILTER_REJECT;
-      },
-    });
-
-    const nodes = [];
-    while (walker.nextNode()) nodes.push(walker.currentNode);
-
-    nodes.forEach((textNode) => {
-      const val = textNode.nodeValue;
-      const valLower = val.toLowerCase();
-      const frag = document.createDocumentFragment();
-      let pos = 0;
-      let idx = valLower.indexOf(lower, pos);
-      while (idx !== -1) {
-        if (idx > pos) frag.appendChild(document.createTextNode(val.slice(pos, idx)));
-        const mark = document.createElement("mark");
-        mark.className = "search-hit";
-        mark.textContent = val.slice(idx, idx + q.length);
-        frag.appendChild(mark);
-        searchHits.push(mark);
-        pos = idx + q.length;
-        idx = valLower.indexOf(lower, pos);
-      }
-      if (pos < val.length) frag.appendChild(document.createTextNode(val.slice(pos)));
-      textNode.parentNode.replaceChild(frag, textNode);
-    });
-
-    if (searchHits.length) {
-      jumpToHit(0);
-    } else {
-      els.searchCount.textContent = "0 results";
-    }
-  }
-
-  function jumpToHit(index) {
-    if (!searchHits.length) return;
-    searchHits.forEach((h) => h.classList.remove("is-current"));
-    searchIndex = (index + searchHits.length) % searchHits.length;
-    const hit = searchHits[searchIndex];
-    hit.classList.add("is-current");
-    const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    hit.scrollIntoView({ block: "center", behavior: reduced ? "auto" : "smooth" });
-    els.searchCount.textContent = `${searchIndex + 1} / ${searchHits.length}`;
-  }
-
-  /* ---------- Events ---------- */
-  els.themeToggle.addEventListener("click", toggleTheme);
-  els.scrollTopBtn.addEventListener("click", () => {
-    const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
-  });
-
-  els.outlineToggle.addEventListener("click", () => {
-    const open = els.outlinePopover.hidden;
-    els.outlinePopover.hidden = !open;
-    els.outlineToggle.setAttribute("aria-expanded", String(open));
-    if (open) updateActiveOutlineItem();
-  });
-
-  els.searchToggle.addEventListener("click", () => {
-    const open = els.searchBar.hidden;
-    els.searchBar.hidden = !open;
-    els.searchToggle.setAttribute("aria-expanded", String(open));
-    if (open) {
-      els.searchInput.focus();
-    } else {
-      clearSearch();
-      els.searchInput.value = "";
-    }
-  });
-
-  els.searchClose.addEventListener("click", () => {
-    els.searchBar.hidden = true;
-    els.searchToggle.setAttribute("aria-expanded", "false");
-    clearSearch();
-    els.searchInput.value = "";
-    els.searchToggle.focus();
-  });
-
-  els.searchInput.addEventListener("input", () => runSearch(els.searchInput.value));
-  els.searchInput.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      jumpToHit(e.shiftKey ? searchIndex - 1 : searchIndex + 1);
-    } else if (e.key === "Escape") {
-      els.searchClose.click();
-    }
-  });
-  els.searchPrev.addEventListener("click", () => jumpToHit(searchIndex - 1));
-  els.searchNext.addEventListener("click", () => jumpToHit(searchIndex + 1));
-
-  document.addEventListener("keydown", (e) => {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
-      e.preventDefault();
-      els.searchBar.hidden = false;
-      els.searchToggle.setAttribute("aria-expanded", "true");
-      els.searchInput.focus();
-    } else if (e.key === "Escape") {
-      if (!els.lightbox.hidden) {
-        els.lightbox.hidden = true;
-      } else if (!els.outlinePopover.hidden) {
-        closeOutline(true);
-      }
-    }
-  });
+  function close() { lb.classList.remove("s"); document.documentElement.style.overflow = ""; }
 
   document.addEventListener("click", (e) => {
-    if (
-      !els.outlinePopover.hidden &&
-      !els.outlinePopover.contains(e.target) &&
-      !els.outlineToggle.contains(e.target)
-    ) {
-      closeOutline(false);
-    }
+    const t = e.target;
+    if (t.tagName === "IMG" && t.closest("main")) { e.stopPropagation(); open(t.currentSrc || t.src, t.alt); }
+  }, true);
+  addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
+  lb.addEventListener("pointerdown", (e) => {
+    lb.setPointerCapture(e.pointerId); pts.set(e.pointerId, e); moved = false; sx = e.clientX; sy = e.clientY; lb.classList.add("d");
+    if (pts.size === 2) { const [a, b] = [...pts.values()]; d0 = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); z0 = z; }
   });
+  lb.addEventListener("pointermove", (e) => {
+    if (!pts.has(e.pointerId)) return;
+    const p = pts.get(e.pointerId); pts.set(e.pointerId, e);
+    if (pts.size === 2) {
+      const [a, b] = [...pts.values()];
+      z = Math.min(5, Math.max(1, (z0 * Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)) / d0));
+      moved = true; apply();
+    } else if (z > 1) {
+      x += e.clientX - p.clientX; y += e.clientY - p.clientY;
+      if (Math.abs(e.clientX - sx) + Math.abs(e.clientY - sy) > 6) moved = true;
+      apply();
+    } else if (Math.abs(e.clientX - sx) + Math.abs(e.clientY - sy) > 10) moved = true;
+  });
+  lb.addEventListener("pointerup", (e) => {
+    pts.delete(e.pointerId); lb.classList.remove("d");
+    if (pts.size || moved) { if (z < 1.02) reset(); return; }
+    const n = Date.now();
+    if (n - lastTap < 300) { z = z > 1 ? 1 : 2.5; x = y = 0; apply(); lastTap = 0; return; }
+    lastTap = n;
+    setTimeout(() => { if (lastTap === n && z === 1) close(); }, 300);
+  });
+  lb.addEventListener("pointercancel", (e) => pts.delete(e.pointerId));
+  lb.addEventListener("wheel", (e) => {
+    e.preventDefault(); z = Math.min(5, Math.max(1, z - e.deltaY * 0.004));
+    if (z === 1) x = y = 0; apply();
+  }, { passive: false });
+})();
 
-  els.noteBody.addEventListener("click", async (e) => {
-    const copyBtn = e.target.closest("[data-copy-code]");
-    if (copyBtn) {
-      const code = copyBtn.closest(".code-block-wrap")?.querySelector("pre code")?.textContent || "";
-      try {
-        await navigator.clipboard.writeText(code);
-        copyBtn.textContent = "Copied";
-        setTimeout(() => (copyBtn.textContent = "Copy"), 1400);
-      } catch {
-        copyBtn.textContent = "Failed";
+/* ============ 3D Library & Dynamic Manifest Loader ============ */
+window.addEventListener("load", async function () {
+  const lib = document.getElementById("lib");
+  const shelf = document.getElementById("shelf");
+  const B = document.body;
+  const cv = document.getElementById("gl");
+  const bkTitle = document.getElementById("bk-title");
+  const fileFallbackBtn = document.getElementById("file-fallback-btn");
+  const localFileInput = document.getElementById("local-file-input");
+
+  const hues = [0, 150, 205, -45];
+  let books = [["Day 1", 0, 1, { path: "day 1.md", label: "Day 1" }], ["Day 2", 150, 0], ["Day 3", 205, 0], ["Day 4", -45, 0]];
+
+  if (window.location.protocol === "file:") {
+    fileFallbackBtn.hidden = false;
+  } else {
+    try {
+      const res = await fetch("notes-manifest.json", { cache: "no-store" });
+      if (res.ok) {
+        const manifest = await res.json();
+        const notes = manifest.notes || [];
+        if (notes.length) {
+          books = notes.map((n, idx) => [n.label || n.path, hues[idx % hues.length], 1, n]);
+          for (let k = notes.length; k < 4; k++) {
+            books.push([`Day ${k + 1}`, hues[k % hues.length], 0, null]);
+          }
+        }
       }
-      return;
+    } catch (_) {
+      // Keep default Day 1 fallback
     }
-    if (e.target.tagName === "IMG") {
-      els.lightboxImg.src = e.target.src;
-      els.lightboxImg.alt = e.target.alt || "";
-      els.lightbox.hidden = false;
-      els.lightboxClose.focus();
-    }
+  }
+
+  const slots = [];
+  let focusedSlot = null;
+  let isOpening = false;
+  let scrollAccum = 0;
+  let isDragging = false, dragMoved = false, lastPX = 0, lastPY = 0;
+  let rotYaw = -0.38, rotPitch = 0.1, velYaw = 0, velPitch = 0;
+
+  books.forEach(([n, hue, ok, meta]) => {
+    const s = document.createElement("div");
+    s.className = "slot";
+    s.dataset.title = n;
+    s._meta = meta;
+    s._hue = hue;
+    s.innerHTML = `<div class="bkh"></div><div class="nm">${escapeHtml(n)}</div>`;
+    s.onclick = (e) => {
+      e.stopPropagation();
+      if (dragMoved) { dragMoved = false; return; }
+      if (!ok) { nope(s); return; }
+      if (isOpening) return;
+      if (focusedSlot === s) openBook(s);
+      else focusBook(s);
+    };
+    s.onpointerenter = () => (s._hov = 1);
+    s.onpointerleave = () => (s._hov = 0);
+    shelf.appendChild(s);
+    slots.push(s);
   });
 
-  els.lightboxClose.addEventListener("click", () => (els.lightbox.hidden = true));
-  els.lightbox.addEventListener("click", (e) => {
-    if (e.target === els.lightbox) els.lightbox.hidden = true;
-  });
+  function nope(s) {
+    s.classList.remove("no");
+    void s.offsetWidth;
+    s.classList.add("no");
+    toast("Not added yet");
+  }
 
-  els.localFileInput.addEventListener("change", (e) => {
+  function focusBook(s) {
+    focusedSlot = s;
+    scrollAccum = 0;
+    rotYaw = -0.38;
+    rotPitch = 0.1;
+    velYaw = 0;
+    velPitch = 0;
+    const r = s.querySelector(".bkh").getBoundingClientRect();
+    const dx = innerWidth / 2 - (r.left + r.width / 2);
+    const dy = innerHeight / 2 - (r.top + r.height / 2) - 16;
+    s.classList.add("focus");
+    lib.classList.add("focused");
+    s.style.transform = "translate(" + dx + "px," + dy + "px) scale(2.15)";
+    bkTitle.textContent = s.dataset.title || "";
+    bkTitle.classList.add("s");
+  }
+
+  function unfocusBook() {
+    if (!focusedSlot || isOpening) return;
+    focusedSlot.classList.remove("focus");
+    focusedSlot.style.transform = "";
+    focusedSlot = null;
+    scrollAccum = 0;
+    lib.classList.remove("focused", "dragging");
+    bkTitle.classList.remove("s");
+  }
+
+  async function loadBookContent(meta) {
+    if (!meta || !meta.path) return;
+    try {
+      const res = await fetch(encodeURI(meta.path), { cache: "no-store" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const md = await res.text();
+      renderNoteToReader(md, meta);
+    } catch (err) {
+      document.getElementById("note-sections").innerHTML =
+        `<section id="err"><p class="b on">Could not load ${escapeHtml(meta.path)} (${escapeHtml(String(err))}).</p></section>`;
+    }
+  }
+
+  function openBook(s) {
+    if (isOpening) return;
+    isOpening = true;
+    focusedSlot = s;
+    const contentPromise = loadBookContent(s._meta);
+
+    const r = s.querySelector(".bkh").getBoundingClientRect();
+    const match = s.style.transform.match(/translate\(([^)]+)\)/);
+    let tx = 0, ty = 0;
+    if (match) {
+      const parts = match[1].split(",");
+      tx = parseFloat(parts[0]) || 0;
+      ty = parseFloat(parts[1]) || 0;
+    } else {
+      tx = innerWidth / 2 - (r.left + r.width / 2);
+      ty = innerHeight / 2 - (r.top + r.height / 2);
+    }
+    s.classList.remove("focus");
+    s.classList.add("pick");
+    lib.classList.remove("focused", "dragging");
+    lib.classList.add("go");
+    bkTitle.classList.remove("s");
+    s.style.transform = "translate(" + tx + "px," + ty + "px) scale(2.45)";
+
+    setTimeout(async () => {
+      await contentPromise;
+      lib.classList.add("out");
+      B.classList.remove("lib-on");
+      scrollTo(0, 0);
+      dispatchEvent(new Event("resize"));
+      isOpening = false;
+    }, 1150);
+  }
+
+  function showLib() {
+    scrollTo(0, 0);
+    B.classList.add("lib-on");
+    focusedSlot = null;
+    isOpening = false;
+    scrollAccum = 0;
+    slots.forEach((s) => { s.classList.remove("pick", "focus", "no"); s.style.transform = ""; });
+    lib.classList.remove("go", "focused", "dragging");
+    bkTitle.classList.remove("s");
+    requestAnimationFrame(() => lib.classList.remove("out"));
+  }
+
+  document.getElementById("lbBtn").onclick = showLib;
+  lib.onclick = (e) => {
+    if (dragMoved) { dragMoved = false; return; }
+    if (e.target === lib || e.target === shelf) unfocusBook();
+  };
+
+  localFileInput.addEventListener("change", (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = () => displayMarkdown(String(reader.result || ""), { label: file.name, path: file.name });
+    reader.onload = () => {
+      renderNoteToReader(String(reader.result || ""), { path: file.name, label: file.name.replace(/\.md$/i, "") });
+      lib.classList.add("out");
+      B.classList.remove("lib-on");
+      scrollTo(0, 0);
+      dispatchEvent(new Event("resize"));
+    };
     reader.readAsText(file);
   });
 
-  initTheme();
-  initManifest();
-})();
+  // Full 360-degree pointer drag rotation when a book is focused
+  lib.addEventListener("pointerdown", (e) => {
+    if (!focusedSlot || isOpening) return;
+    isDragging = true; dragMoved = false;
+    lastPX = e.clientX; lastPY = e.clientY;
+    velYaw = 0; velPitch = 0;
+    lib.classList.add("dragging");
+  });
+
+  window.addEventListener("pointermove", (e) => {
+    if (!isDragging || !focusedSlot) return;
+    const dx = e.clientX - lastPX;
+    const dy = e.clientY - lastPY;
+    if (Math.abs(dx) + Math.abs(dy) > 4) dragMoved = true;
+    lastPX = e.clientX; lastPY = e.clientY;
+    velYaw = dx * 0.013; velPitch = dy * 0.013;
+    rotYaw += velYaw; rotPitch += velPitch;
+  });
+
+  function endDrag() {
+    if (!isDragging) return;
+    isDragging = false;
+    lib.classList.remove("dragging");
+    setTimeout(() => { dragMoved = false; }, 60);
+  }
+  window.addEventListener("pointerup", endDrag);
+  window.addEventListener("pointercancel", endDrag);
+
+  let touchStartY = 0;
+  lib.addEventListener("wheel", (e) => {
+    if (lib.classList.contains("out") || isOpening) return;
+    e.preventDefault();
+    if (e.deltaY > 10) {
+      scrollAccum += e.deltaY;
+      if (!focusedSlot) { focusBook(slots[0]); scrollAccum = 0; }
+      else if (scrollAccum > 85 && focusedSlot._meta) openBook(focusedSlot);
+    } else if (e.deltaY < -10 && focusedSlot) {
+      unfocusBook();
+    }
+  }, { passive: false });
+
+  lib.addEventListener("touchstart", (e) => {
+    if (e.touches.length === 1) touchStartY = e.touches[0].clientY;
+  }, { passive: true });
+
+  lib.addEventListener("touchend", (e) => {
+    if (lib.classList.contains("out") || isOpening || !touchStartY || dragMoved) return;
+    const dy = touchStartY - e.changedTouches[0].clientY;
+    touchStartY = 0;
+    if (dy > 45) {
+      if (!focusedSlot) focusBook(slots[0]);
+      else if (focusedSlot._meta) openBook(focusedSlot);
+    } else if (dy < -40 && focusedSlot) unfocusBook();
+  }, { passive: true });
+
+  if (!window.THREE) {
+    console.warn("three.js failed to load");
+    return;
+  }
+
+  /* ============ pixel-art book, built from real 3D voxels ============ */
+  const GW = 16, GH = 23;
+  const hash = (x, y) => { const v = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return v - Math.floor(v); };
+  const TEXT = [5, 6, 7, 9, 10];
+  function cell(x, y) {
+    if (y >= GH) return x === 5 && y < GH + 2 ? { c: "#a81410", h: 1.15 } : null;
+    if (y === 22) return { c: "#7a5222", h: 1.5 };
+    if (y >= 17) {
+      if (x === 0 || x === 15) return { c: y % 2 ? "#6b4a22" : "#624920", h: 1.5 };
+      if (x === 4) return { c: "#9a1614", h: 1.25 };
+      if (x === 5) return { c: y > 19 ? "#c0150f" : "#a81410", h: 1.4 };
+      const p = y === 17 ? "#b3b5b2" : y === 21 ? "#cdcdcd" : hash(x, y) > 0.7 ? "#cbcbcb" : "#e4e4e4";
+      return { c: p, h: 0.35 };
+    }
+    if (y === 16) return { c: "#8a6433", h: 1.15 };
+    if (x === 0 || x === 15 || y === 0 || y === 15)
+      return { c: x === 0 ? "#8d6531" : y === 0 ? "#a07038" : x === 15 ? "#7e5a2b" : "#86602e", h: 1.6 };
+    if (x >= 4 && x <= 11 && y >= 4 && y <= 6) {
+      if (y === 5 && TEXT.includes(x)) return { c: hash(x, 9) > 0.5 ? "#e8e8ea" : "#c8c8c8", h: 2.35 };
+      return { c: y === 4 ? "#5c5d57" : y === 5 ? "#746f69" : "#6d6862", h: 2.0 };
+    }
+    if (x === 1 || y === 1) return { c: "#a37b3c", h: 1.2 };
+    const r = hash(x, y);
+    return { c: r > 0.86 ? "#b18b44" : r < 0.2 ? "#c29445" : r < 0.34 ? "#b78844" : "#c49547", h: 0.95 };
+  }
+
+  const hueShift = (hex, deg) => {
+    const c = new THREE.Color(hex), o = {};
+    c.getHSL(o);
+    c.setHSL((((o.h + deg / 360) % 1) + 1) % 1, o.s, o.l);
+    return c;
+  };
+
+  function stripeTex(w, h, vertical) {
+    const c = document.createElement("canvas");
+    c.width = w; c.height = h;
+    const ctx = c.getContext("2d");
+    for (let i = 0; i < (vertical ? w : h); i++) {
+      ctx.fillStyle = i % 2 ? "#d8d0bd" : "#f6f1e4";
+      vertical ? ctx.fillRect(i, 0, 1, h) : ctx.fillRect(0, i, w, 1);
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.magFilter = t.minFilter = THREE.NearestFilter;
+    t.generateMipmaps = false;
+    return t;
+  }
+
+  function makeBook(hue) {
+    const mats = [];
+    const M = (o) => { const m = new THREE.MeshLambertMaterial(Object.assign({ transparent: true }, o)); mats.push(m); return m; };
+    const col = (hex) => hueShift(hex, hue).getHex();
+    const root = new THREE.Group(), body = new THREE.Group();
+    root.add(body);
+    const box = (w, h, d, x, y, z, mat) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      m.position.set(x, y, z);
+      body.add(m);
+      return m;
+    };
+    box(GW, GH, 1, 0, 0, -2.5, M({ color: col("#6b4a22") }));
+    box(1.3, GH, 5, -GW / 2 + 0.65, 0, -0.5, M({ color: col("#7d5726") }));
+    [-7.5, -2.5, 2.5, 7.5].forEach((y) => box(0.5, 0.9, 5.2, -GW / 2 + 0.2, y, -0.5, M({ color: col("#a37b3c") })));
+    const side = M({ map: stripeTex(24, 2, true) }), pg = M({ color: 0xefe9dc });
+    const pages = box(14.6, GH - 1.4, 3.6, 0.5, 0, -0.2, pg);
+    pages.material = [side, side, M({ map: stripeTex(24, 2, true) }), M({ map: stripeTex(24, 2, true) }), pg, pg];
+    const hinge = new THREE.Group();
+    hinge.position.set(-GW / 2, 0, 2);
+    body.add(hinge);
+    const cm = M({ color: 0xffffff });
+    const cells = [];
+    for (let y = 0; y < GH + 2; y++) for (let x = 0; x < GW; x++) { const c = cell(x, y); if (c) cells.push([x, y, c]); }
+    const im = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), cm, cells.length);
+    const d = new THREE.Object3D();
+    cells.forEach(([x, y, c], i) => {
+      d.position.set(x + 0.5, GH / 2 - y - 0.5, c.h / 2);
+      d.scale.set(1, 1, c.h);
+      d.updateMatrix();
+      im.setMatrixAt(i, d.matrix);
+      im.setColorAt(i, hueShift(c.c, hue));
+    });
+    if (im.instanceColor) im.instanceColor.needsUpdate = true;
+    hinge.add(im);
+    const bd = new THREE.Mesh(new THREE.BoxGeometry(GW, GH, 0.4), M({ color: col("#7a5222") }));
+    bd.position.set(GW / 2, 0, -0.2);
+    hinge.add(bd);
+    const inner = new THREE.Mesh(new THREE.BoxGeometry(GW - 1.2, GH - 1.2, 0.1), M({ color: 0xefe9dc }));
+    inner.position.set(GW / 2, 0, -0.45);
+    hinge.add(inner);
+    return { root, body, hinge, mats };
+  }
+
+  /* ============ renderer ============ */
+  const PX = 2;
+  const renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: false, alpha: true });
+  renderer.setClearColor(0, 0);
+  const scene = new THREE.Scene();
+  scene.add(new THREE.AmbientLight(0xffffff, 0.62));
+  const key = new THREE.DirectionalLight(0xffffff, 0.85);
+  key.position.set(-0.6, 0.9, 1);
+  scene.add(key);
+  const rim = new THREE.DirectionalLight(0xffe2b0, 0.25);
+  rim.position.set(1, 0.2, -0.3);
+  scene.add(rim);
+  const cam = new THREE.OrthographicCamera(0, 1, 0, -1, -3000, 3000);
+  cam.position.z = 1000;
+  function size() {
+    const W = innerWidth, H = innerHeight;
+    renderer.setSize(Math.ceil(W / PX), Math.ceil(H / PX), false);
+    cam.right = W;
+    cam.bottom = -H;
+    cam.updateProjectionMatrix();
+  }
+  addEventListener("resize", size);
+  size();
+
+  const items = slots.map((s, i) => {
+    const b = makeBook(s._hue);
+    b.root.rotation.order = "YXZ";
+    scene.add(b.root);
+    return Object.assign(b, { s, open: 0, yaw: -0.52, pitch: 0.2, lift: 0, i });
+  });
+
+  const ease = (a, b, k) => a + (b - a) * k;
+  const nearestAngle = (cur, target) => {
+    const twoPi = Math.PI * 2;
+    let diff = (((target - cur) % twoPi) + twoPi) % twoPi;
+    if (diff > Math.PI) diff -= twoPi;
+    return cur + diff;
+  };
+
+  function frame(t) {
+    requestAnimationFrame(frame);
+    if (lib.classList.contains("out")) return;
+    t /= 1000;
+    if (focusedSlot && !isDragging && !isOpening) {
+      rotYaw += velYaw;
+      rotPitch += velPitch;
+      velYaw *= 0.92;
+      velPitch *= 0.92;
+    }
+    items.forEach((it) => {
+      const r = it.s.querySelector(".bkh").getBoundingClientRect();
+      const pick = it.s.classList.contains("pick");
+      const isFoc = it.s.classList.contains("focus");
+      const hov = it.s._hov && !pick && !isFoc;
+      const op = parseFloat(getComputedStyle(it.s).opacity);
+      it.root.visible = op > 0.01;
+      it.mats.forEach((m) => (m.opacity = op));
+      const sc = (r.height / GH) * 0.8;
+      it.open = ease(it.open, pick ? 1 : isFoc ? 0.08 : 0, 0.06);
+
+      if (pick) {
+        it.yaw = ease(it.yaw, nearestAngle(it.yaw, -0.05), 0.09);
+        it.pitch = ease(it.pitch, nearestAngle(it.pitch, 0), 0.09);
+      } else if (isFoc) {
+        it.yaw = ease(it.yaw, rotYaw, isDragging ? 0.35 : 0.15);
+        it.pitch = ease(it.pitch, rotPitch, isDragging ? 0.35 : 0.15);
+      } else {
+        it.yaw = ease(it.yaw, nearestAngle(it.yaw, hov ? -0.32 : -0.52), 0.08);
+        it.pitch = ease(it.pitch, nearestAngle(it.pitch, hov ? 0.12 : 0.2), 0.08);
+      }
+
+      it.lift = ease(it.lift, hov || isFoc ? 0.05 : 0, 0.1);
+      const bob = pick || isFoc ? 0 : Math.sin(t * 1.4 + it.i * 1.3) * 0.012;
+      it.root.position.set(r.left + r.width / 2, -(r.top + r.height / 2) + (it.lift + bob) * r.height, 0);
+      it.root.scale.setScalar(sc);
+      it.root.rotation.set(it.pitch, it.yaw, 0);
+      it.hinge.rotation.y = -it.open * 2.93;
+    });
+    renderer.render(scene, cam);
+  }
+  requestAnimationFrame(frame);
+});

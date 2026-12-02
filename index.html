@@ -1,127 +1,153 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Codex</title>
-  <meta name="description" content="Minimal single-column notes reader for Codex." />
-  <script>
-    (function () {
-      try {
-        var saved = localStorage.getItem("codex-theme");
-        var prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
-        document.documentElement.setAttribute("data-theme", saved || (prefersDark ? "dark" : "light"));
-      } catch (e) {
-        document.documentElement.setAttribute("data-theme", "light");
-      }
-    })();
-  </script>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Codex — Read</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" />
   <link rel="stylesheet" href="styles.css" />
 </head>
-<body>
-  <!-- Figma Frame 12 (164:4): centered single-column layout -->
-  <div class="page-canvas" data-node-id="164:4">
-    <main class="reader-column" data-node-id="164:3" aria-label="Notes reader">
-      <header class="reader-header">
-        <div class="header-top-row">
-          <div class="header-left">
-            <span class="site-title">Codex</span>
-            <nav class="notes-pills" id="notes-pills" aria-label="Notes"></nav>
-          </div>
+<body class="lib-on">
+  <div id="bar"></div>
+  <nav id="nav">
+    <button class="tb" id="lbBtn">Library</button>
+    <span id="nav-links" style="display:contents"></span>
+    <button class="tb" id="th" aria-label="Toggle theme">◐</button>
+  </nav>
 
-          <div class="header-actions" role="toolbar" aria-label="Reader controls">
-            <button
-              type="button"
-              class="ghost-btn"
-              id="outline-toggle"
-              aria-expanded="false"
-              aria-controls="outline-popover"
-              aria-label="Contents"
-            >Contents</button>
-            <button
-              type="button"
-              class="ghost-btn"
-              id="search-toggle"
-              aria-expanded="false"
-              aria-controls="search-bar"
-              aria-label="Find in Note"
-              title="Find (Ctrl+K)"
-            >Find</button>
-            <button
-              type="button"
-              class="ghost-btn ghost-icon-btn"
-              id="theme-toggle"
-              aria-label="Toggle Appearance"
-              title="Toggle Appearance"
-            >
-              <svg class="icon-sun" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true">
-                <circle cx="8" cy="8" r="2.8" />
-                <path d="M8 1.75v1.4M8 12.85v1.4M1.75 8h1.4M12.85 8h1.4M3.6 3.6l1 1M11.4 11.4l1 1M12.4 3.6l-1 1M4.6 11.4l-1 1" />
-              </svg>
-              <svg class="icon-moon" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M13 9.8A5.3 5.3 0 0 1 6.2 3a5.3 5.3 0 1 0 6.8 6.8Z" />
-              </svg>
+  <main id="reader-main">
+    <div class="hero" id="hero">
+      <span class="eyebrow" id="hero-eyebrow">Codex</span>
+      <h1 id="hero-title">Notes.<br>Loading…</h1>
+      <p id="hero-sub">Select any text to highlight it.</p>
+    </div>
+    <div id="note-sections"></div>
+  </main>
+
+  <div id="pop">
+    <div class="g"></div>
+    <div class="r">
+      <button id="cp">Copy</button>
+      <button id="rm">Clear</button>
+    </div>
+  </div>
+  <div id="toast"></div>
+
+  <!-- Floating bottom-right Apple Books Aa toggle -->
+  <div id="adj-wrap">
+    <div id="adj-panel" role="dialog" aria-label="Appearance settings">
+      <!-- Main Aa View -->
+      <div id="ab-view-main">
+        <div class="ab-top">
+          <div class="ab-seg">
+            <button id="sz-dec" aria-label="Decrease text size" style="font-size:13px;font-weight:600">A</button>
+            <div class="ab-div"></div>
+            <button id="sz-inc" aria-label="Increase text size" style="font-size:19px;font-weight:600">A</button>
+          </div>
+          <div class="ab-seg">
+            <button id="ab-reset" aria-label="Reset reading layout" title="Reset layout">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+            </button>
+            <div class="ab-div"></div>
+            <button id="ab-mode" aria-label="Toggle Light/Dark Tone" title="Toggle Light/Dark">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
             </button>
           </div>
         </div>
 
-        <div class="search-bar" id="search-bar" hidden role="search">
-          <input
-            type="search"
-            id="search-input"
-            class="search-input"
-            placeholder="Find in note…"
-            aria-label="Find in note"
-            autocomplete="off"
-          />
-          <span class="search-count" id="search-count" aria-live="polite"></span>
-          <button type="button" class="search-nav-btn" id="search-prev" title="Previous Match" aria-label="Previous Match">↑</button>
-          <button type="button" class="search-nav-btn" id="search-next" title="Next Match" aria-label="Next Match">↓</button>
-          <button type="button" class="search-nav-btn" id="search-close" title="Close Search" aria-label="Close Search">✕</button>
+        <div class="ab-bri">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          <input type="range" class="ab-range" id="ab-bri-sl" min="65" max="115" value="100" aria-label="Brightness" />
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><path d="M12 1v3M12 20v3M4.22 4.22l2.12 2.12M17.66 17.66l2.12 2.12M1 12h3M20 12h3M4.22 19.78l2.12-2.12M17.66 6.34l2.12-2.12"/></svg>
         </div>
 
-        <div class="outline-popover" id="outline-popover" hidden role="region" aria-label="Contents">
-          <div class="outline-header">
-            <span>On This Page</span>
-            <span class="outline-meta" id="note-stats"></span>
+        <div class="ab-grid" id="ab-themes">
+          <button class="ab-card" data-t="original" style="background:#000000;color:#ffffff">
+            <span class="aa">Aa</span><span class="nm">Original</span>
+          </button>
+          <button class="ab-card" data-t="quiet" style="background:#141416;color:#98989f">
+            <span class="aa">Aa</span><span class="nm">Quiet</span>
+          </button>
+          <button class="ab-card" data-t="paper" style="background:#262523;color:#e5e0d8;font-family:Georgia,serif">
+            <span class="aa">Aa</span><span class="nm">Paper</span>
+          </button>
+          <button class="ab-card" data-t="bold" style="background:#000000;color:#ffffff;font-weight:700">
+            <span class="aa">Aa</span><span class="nm">Bold</span>
+          </button>
+          <button class="ab-card" data-t="calm" style="background:#4a4137;color:#f3eadc">
+            <span class="aa">Aa</span><span class="nm">Calm</span>
+          </button>
+          <button class="ab-card" data-t="focus" style="background:#1a1812;color:#ede6d6">
+            <span class="aa">Aa</span><span class="nm">Focus</span>
+          </button>
+        </div>
+
+        <button class="ab-cust-btn" id="ab-open-cust">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span>Customise</span>
+        </button>
+      </div>
+
+      <!-- Customise Sub-view -->
+      <div id="ab-view-cust">
+        <div class="ab-c-hdr">
+          <button class="ab-back" id="ab-close-cust">‹ Back</button>
+          <span class="ab-c-title">Aa</span>
+          <span style="width:42px"></span>
+        </div>
+        <div class="ab-preview">Programming is the act of giving a computer a precise, step-by-step set of instructions <span>to solve a problem or perform a task.</span></div>
+        <div class="ab-sec-lbl">Text</div>
+        <div class="ab-box">
+          <div class="ab-row">
+            <div class="ab-row-l"><span style="font-weight:700;width:18px">Aa</span><span>Font</span></div>
+            <button class="ab-row-r" id="ab-font-btn"><span id="ab-font-lbl">Original</span><span>›</span></button>
           </div>
-          <ul class="outline-list" id="outline-list"></ul>
+          <div class="ab-row">
+            <div class="ab-row-l"><span style="font-weight:800;width:18px">B</span><span>Bold Text</span></div>
+            <button class="ab-switch" id="ab-bold-sw" role="switch" aria-checked="false"></button>
+          </div>
         </div>
-      </header>
-
-      <article class="note-body" id="note-body">
-        <p class="loading-status">Loading…</p>
-      </article>
-
-      <section class="local-fallback" id="local-fallback" hidden>
-        <p class="fallback-title">Opened as a Local File</p>
-        <p class="fallback-desc">
-          Run a local server (<code>python -m http.server</code>) or open a note file directly:
-        </p>
-        <label class="file-open-link" tabindex="0">
-          <span>Open Note File…</span>
-          <input type="file" id="local-file-input" accept=".md,.markdown,.txt" hidden />
-        </label>
-      </section>
-
-      <footer class="reader-footer">
-        <span id="footer-file-name">codex</span>
-        <span class="footer-sep" aria-hidden="true">·</span>
-        <span id="last-updated">Daily Notes</span>
-        <span class="footer-sep" aria-hidden="true">·</span>
-        <a href="https://github.com/sohmkaviskar/codex" target="_blank" rel="noopener noreferrer">GitHub</a>
-        <span class="footer-sep" aria-hidden="true">·</span>
-        <button type="button" class="footer-link-btn" id="scroll-top-btn">Top</button>
-      </footer>
-    </main>
+        <div class="ab-sec-lbl">Accessibility &amp; Layout Options</div>
+        <div class="ab-box">
+          <div class="ab-row">
+            <div class="ab-row-l"><span>Customise</span></div>
+            <button class="ab-switch on" id="ab-cust-sw" role="switch" aria-checked="true"></button>
+          </div>
+          <div class="ab-sl-block">
+            <div class="ab-sl-cap">Line Spacing</div>
+            <div class="ab-sl-row">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 6H9M21 12H9M21 18H9M4 5v14M2 7l2-2 2 2M2 17l2 2 2-2"/></svg>
+              <input type="range" class="ab-range" id="ab-lh-sl" min="1.15" max="2.10" step="0.05" value="1.60" />
+              <span class="ab-sl-val" id="ab-lh-val">1.60</span>
+            </div>
+          </div>
+          <div class="ab-sl-block">
+            <div class="ab-sl-cap">Character Spacing</div>
+            <div class="ab-sl-row">
+              <span style="font-size:11px;font-weight:700;letter-spacing:.04em">Abc</span>
+              <input type="range" class="ab-range" id="ab-ls-sl" min="-2" max="12" step="1" value="0" />
+              <span class="ab-sl-val" id="ab-ls-val">0%</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <button id="adj-btn" aria-label="Adjust text and color" title="Text & Color">Aa</button>
   </div>
 
-  <!-- Minimal image lightbox -->
-  <div class="lightbox" id="lightbox" hidden role="dialog" aria-modal="true" aria-label="Expanded Note Image">
-    <button type="button" class="lightbox-close" id="lightbox-close" aria-label="Close Image">✕</button>
-    <img id="lightbox-img" src="" alt="" />
+  <!-- 3D Library View -->
+  <div id="lib">
+    <canvas id="gl"></canvas>
+    <div id="bk-title"></div>
+    <div class="lt">Library</div>
+    <div class="shelf" id="shelf"></div>
+    <label class="file-fallback-btn" id="file-fallback-btn" hidden>
+      Open local .md file
+      <input type="file" id="local-file-input" accept=".md,.markdown,.txt" hidden />
+    </label>
   </div>
 
-  <script src="app.js" defer></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="app.js"></script>
 </body>
 </html>
