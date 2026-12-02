@@ -213,23 +213,25 @@ Test your understanding with these two quick tasks:
 
 To complete **Unit 2.2** and advance to **Unit 2.3 (Core Primitive Data Types & Operators)**, demonstrate:
 
-- [ ]  You know when to choose `const` vs. `let` and why engineers default to `const`.
-- [ ]  You can trace reassignment and spot `const` reassignment errors before running code.
+- [ ]   You know when to choose `const` vs. `let` and why engineers default to `const`.
+- [ ]   You can trace reassignment and spot `const` reassignment errors before running code.
 
 Answer
+
 stepsWalkedToday - letpanCardNumber - letcurrentBatteryPercentage - letpi (3.14159) - const
 
 output would be10000
+
 2500
+
 12500
 
 Evaluation of Your Answers#### 1. `const` vs. `let` Decision AuditYou got **3 out of 4** right, and missed one subtle real-world detail:**`stepsWalkedToday` — `let`:** Correct. Your step count updates throughout the day.**`panCardNumber` — Actually `const` (you wrote `let`):** Your government PAN card number is permanently assigned to you—it never changes in a user's profile. Because it shouldn't be overwritten accidentally, it should be locked with `const`.**`currentBatteryPercentage` — `let`:** Correct. Battery percentage drops as you use your phone and rises when charging.**`pi` (`3.14159`) — `const`:** Correct. Mathematical constants never change.*(Remember to also include a quick 1-line reason why for each choice when asked—that habit forces you to verify whether a value changes over time.)*---#### 2. Code Prediction (Trace Before Running)**What you predicted:** You traced Line 3 (`2500 + 1500 = 4000`, though you wrote `12500`) and assumed the program kept running all the way to `console.log()`.**What actually happens when JavaScript runs this:**Line 1 locks `monthlyGoal` at `10000` using **`const`**.Line 2 sets `currentSavings` to `2500` using `let`.Line 3 updates `currentSavings` to `4000` (`2500 + 1500`).**Line 4 crashes immediately!** Because `monthlyGoal` was declared with `const`, trying to reassign `monthlyGoal = 12000;` throws a **`TypeError: Assignment to constant variable`**.Because JavaScript stops executing the moment an unhandled error occurs, **Line 5 (`console.log(currentSavings)`) never even runs!**---Quick Retry to Close Unit 2.2Before we advance to **Unit 2.3 (Core Primitive Data Types & Operators)**, answer these two quick checks:Why does `monthlyGoal = 12000;` stop the program from ever reaching `console.log(currentSavings)`?If you fix the bug by changing Line 1 to `let monthlyGoal = 10000;`, what exact number will `console.log(currentSavings);` print on Line 5?
 
-
 That is actually **sharp engineering thinking**! Let's look at why your intuition makes total sense—and where the crucial difference lies between **changing users** vs. **reassigning a variable**:1. Why Your Thought Process Makes SenseYou imagined: *"What if User A logs out and User B logs in? Then the app needs a different PAN card number!"*You are 100% right that a real app handles thousands of different users over time.2. Why Engineers Still Use `const` HereIn JavaScript, `const` does **not** mean *"this data never changes in the entire universe forever."*It means: **"While this specific block of code is running for the current user, this variable box should not be overwritten by mistake."**Here is how a real app actually handles switching from User A to User B:When User A logs in, the program runs a function/session for User A:When User A logs out, **that memory box is destroyed**.When User B logs in, the program creates a **brand-new** memory box for User B:By contrast, `stepsWalkedToday` or `currentBatteryPercentage` **must change inside the exact same active session** (going from `1200` to `1201` while you are using the app right now)—which is why those require `let`.---Quick Check to Close Unit 2.2Now that the `const` vs. `let` mental model is clear, answer the two quick checks from earlier so we can move into **Unit 2.3 (Core Primitive Data Types & Operators)**:Why does Line 4 (`monthlyGoal = 12000;`) stop the program before it ever reaches `console.log(currentSavings)`?If you fix the bug by changing Line 1 to `let monthlyGoal = 10000;`, what exact number will `console.log(currentSavings);` print on Line 5?
 
-
 Answer
+
 1 - so we use it has a reusable latch2-  prints 4000
 
 You nailed both!
@@ -325,21 +327,299 @@ Test your understanding of JavaScript's primitive types and operators:
 
 To mark **Unit 2.3** as complete and advance to **Unit 2.4 (Template Literals & Building Your Day 2 Console Receipt)**, demonstrate:
 
-- [ ]  You can accurately distinguish all 5 primitive types (`string`, `number`, `boolean`, `null`, `undefined`).
-- [ ]  You can trace arithmetic precedence, remainder (`%`), and string-vs-number `+` behavior without running code first.
-- [ ]  <span style="font-size: 28px">Answer
- <span style="font-size: 20px">1/false - boolean"2028" - number 99.5 - number null - undefined/nulllet futureHouseCost;  - undefined
+- [ ]   You can accurately distinguish all 5 primitive types (`string`, `number`, `boolean`, `null`, `undefined`).
+- [ ]   You can trace arithmetic precedence, remainder (`%`), and string-vs-number `+` behavior without running code first.
+- [ ]   <span style="font-size: 28px">Answer</span>
+
+<span style="font-size: 20px">1/false - boolean"2028" - number 99.5 - number null - undefined/nulllet futureHouseCost;  - undefined</span>
+
 2/20050
+
 20050
+
 160
-3.4</span>
-Evaluation of Your Answers#### 1. Data Type IdentificationYou got **3 out of 5** right, and two important details need fixing:**`false` — `boolean`:** Correct.**`"2028"` — Actually `string` (you wrote `number`):** Remember the rule from Day 1! Whenever anything—even digits like `"2028"`—is wrapped inside quotation marks (`"..."`), JavaScript treats it as plain text (**`string`**), not a number you can do math with.**`99.5` — `number`:** Correct. Decimals and whole numbers without quotes are both `number`s in JavaScript.**`null` — Actually just `null` (you wrote `undefined/null`):** `null` and `undefined` are two distinct types in JavaScript. `null` means **intentionally empty** (`let discount = null;`), whereas `undefined` means **not assigned yet**.**`let futureHouseCost;` — `undefined`:** Correct! Because no value was assigned yet, JavaScript automatically sets its value and type to `undefined`.---#### 2. Code Prediction (Trace Before Running)**What you got right:****`20050`:** Spot on! Because `basePrice` is `"200"` (a `string`) and `tax` is `50` (a `number`), JavaScript glues them together as text (`"20050"`) instead of adding them to `250`.**`160`:** Correct! Multiplication happens first (`20 * 2 = 40*`*), and then `100 - 40 = 60`... **wait—look at that subtraction again!** `100 - 40` is **`60`**, not `160`! (You multiplied `20 `*` 2 = 40` right, then accidentally added `100 + 60` in your head instead of subtracting `100 - 40`).**What needs fixing:****`17 % 5` — Actually `2` (you wrote `3.4`):** You calculated division (`17 / 5 = 3.4`), whereas `%` is the **remainder (modulo)** operator! When you divide `17` by `5`, `5` fits into `17` **3 times** (`5 * 3 = 15`), leaving a **remainder of `2`** (`17 - 15 = 2`).Also, Lines 1 and 2 (`const basePrice = "200";` and `const tax = 50;`) only store values in memory—they don't print `200` and `50` on screen because there is no `console.log()` on those lines.---Quick Retry to Close Unit 2.3Before we jump into the final unit of Day 2 (**Unit 2.4: Template Literals & Building Your Dynamic Console Receipt**), reply with these quick corrections:What is the exact data type of `"2028"`, and why is it different from `2028`?What is the exact output of:`console.log(100 - 20 * 2);``console.log(17 % 5);` (and what is `14 % 4`?)
 
+3.4
 
+### Evaluation of Your Answers
 
+#### 1. Data Type Identification
 
+You got **3 out of 5** right, and two important details need fixing:
 
+- **`false` — `boolean`:** Correct.
+- **`"2028"` — Actually `string` (you wrote `number`):** Remember the rule from Day 1! Whenever anything—even digits like `"2028"`—is wrapped inside quotation marks (`"..."`), JavaScript treats it as plain text (**`string`**), not a number you can do math with.
 
+- **`99.5` — `number`:** Correct. Decimals and whole numbers without quotes are both `number`s in JavaScript.
+- **`null` — Actually just `null` (you wrote `undefined/null`):** `null` and `undefined` are two distinct types in JavaScript. `null` means **intentionally empty** (`let discount = null;`), whereas `undefined` means **not assigned yet**.
+- **`let futureHouseCost;` — `undefined`:** Correct! Because no value was assigned yet, JavaScript automatically sets its value and type to `undefined`.
 
+---
 
-</span>
+#### 2. Code Prediction (Trace Before Running)
+
+- **What you got right:**
+- **`20050`:** Spot on! Because `basePrice` is `"200"` (a `string`) and `tax` is `50` (a `number`), JavaScript glues them together as text (`"20050"`) instead of adding them to `250`.
+- **`160`:** Correct! Multiplication happens first (`20 * 2 = 40*`*), and then `100 - 40 = 60`... **wait—look at that subtraction again!** `100 - 40` is **`60`**, not `160`! (You multiplied `20 `*` 2 = 40` right, then accidentally added `100 + 60` in your head instead of subtracting `100 - 40`).
+
+- **What needs fixing:**
+- **`17 % 5` — Actually `2` (you wrote `3.4`):** You calculated division (`17 / 5 = 3.4`), whereas `%` is the **remainder (modulo)** operator! When you divide `17` by `5`, `5` fits into `17` **3 times** (`5 * 3 = 15`), leaving a **remainder of `2`** (`17 - 15 = 2`).
+- Also, Lines 1 and 2 (`const basePrice = "200";` and `const tax = 50;`) only store values in memory—they don't print `200` and `50` on screen because there is no `console.log()` on those lines.
+
+---
+
+### Quick Retry to Close Unit 2.3
+
+Before we jump into the final unit of Day 2 (**Unit 2.4: Template Literals & Building Your Dynamic Console Receipt**), reply with these quick corrections:
+
+1. What is the exact data type of `"2028"`, and why is it different from `2028`?
+2. What is the exact output of:
+
+- `console.log(100 - 20 * 2);`
+- `console.log(17 % 5);` (and what is `14 % 4`?)
+
+### Evaluation of Your Retry
+
+#### 1. `"2028"` vs. `2028`
+
+- **Spot on!** `"2028"` is a **`string`** (plain text wrapped in quotes), whereas `2028` without quotes is a **`number`** that JavaScript can perform math on.
+
+#### 2. Modulo (`%`) & Order of Operations
+
+- **`17 % 5` and `14 % 4` — Both `2`:** Nailed it! You completely locked in how the `%` remainder operator works (`17 = 5*3 + 2*`*, and `14 = 4`*`3 + 2`).
+- **`100 - 20 `*` 2` — Careful on the subtraction sign (`-`):**
+- Step 1: Multiply first: $20 \times 2 = 40$.
+- Step 2: **Subtract** $40$ from $100$: $100 - 40 = \mathbf{60}$ (not $160$—$160$ would be $100 + 60$).
+
+Keep a sharp eye on `-` vs. `+` signs when tracing math! With all 5 data types and operators clear, **Unit 2.3 is complete.**
+
+---
+
+# Unit 2.4: Template Literals & Building Your Dynamic Console Receipt
+
+**Learning Objective:** Combine stored variables and plain text cleanly using **template literals** (backticks ``...`` and `${...}`), then build and run your Day 2 **Dynamic Console Expense & Savings Receipt** independently.
+
+---
+
+## 1. Understanding
+
+So far, when we printed stored variables in the Console, we had to call `console.log()` separately for every piece of data:
+
+What if you want to print a clean, human-readable sentence like:
+
+`Hello Sohm, your total savings this month is ₹12000.`?
+
+In older JavaScript, engineers had to glue strings and variables together using `+` signs:
+
+Modern JavaScript gives us a much cleaner tool called a **Template Literal**.
+
+Instead of single (`'...'`) or double (`"..."`) quotes, a template literal wraps text in **backticks** (``...`` — usually the key right above `Tab` and to the left of `1` on your keyboard) and lets you drop variables or math directly inside `${...}` placeholders.
+
+---
+
+## 2. How It Works
+
+When the JavaScript engine sees backticks (```), it scans the text for `${...}` slots, evaluates whatever variable or math expression sits inside each slot, and replaces the slot with that value:
+
+**Two big advantages of template literals:**
+
+1. **Inline math & variables:** You can put a variable (`${userName}`) or a calculation (`${income - expenses}`) right inside `${}`.
+2. **Multi-line formatting:** Unlike normal quotes (`"..."`), pressing `Enter` inside backticks keeps the line breaks intact—making it easy to print formatted receipts.
+
+---
+
+## 3. Practical Example
+
+Here is a small **Coffee Shop Order Summary** using `const`, `let`, arithmetic, and template literals:
+
+**Expected Output in the Console:**
+
+**Why this works:**
+
+- Lines 2–4 store our `string` and `number` inputs in clearly named `const` boxes.
+- Line 7 multiplies `150 * 2` and stores `300` in `totalBill`.
+- Lines 10–13 use backticks (```) so the receipt spans 4 clean lines and injects each stored value via `${...}`.
+
+---
+
+## 4. Your Turn — Day 2 Capstone Exercise
+
+Now put everything from **Units 2.1, 2.2, 2.3, and 2.4** together!
+
+**Mission:** Write a **Dynamic Console Expense & Savings Receipt** script in your Browser DevTools Console (`Ctrl + Shift + J` / `Cmd + Option + J`) from scratch—without copying the example above.
+
+**Requirements:**
+
+1. Create variables using clean `camelCase` names and choose **`const`** vs. **`let`** intentionally:
+
+- `userName` (your name as a `string`)
+- `monthlyIncome` (a `number`, e.g., `50000`)
+- `rentExpense` and `foodExpense` (two `number`s)
+- `savingsGoalMet` (a `boolean`: `true` or `false`)
+- At least one `let` variable that gets **updated/reassigned** (for example, `remainingBalance` after subtracting expenses, or adding a `sideIncome` bonus).
+
+1. Calculate:
+
+- `totalExpenses` (`rentExpense + foodExpense`)
+- `netSavings` (`monthlyIncome - totalExpenses`)
+
+1. Print a multi-line formatted receipt using a **template literal** (backticks ``...`` and `${...}`) showing the user's name, income, total expenses, net savings, and whether the savings goal was met.
+
+**Submit:** Paste both **your exact JavaScript code** and **the printed Console output** here for review!
+
+---
+
+## 5. Completion Criteria
+
+To complete **Unit 2.4** and unlock your **Day 2 End-of-Day Report**:
+
+- [ ]  Use backticks (``...``) and `${...}` template literals properly.
+- [ ]  Choose `const` by default and `let` only for reassigned values.
+- [ ]  Run your script in the Browser Console and share both your code and output.
+
+Answer
+
+const userName = "Sohm" ;
+
+const monthlyIncome = 50000 ;
+
+const rentExpense = 9000;
+
+const foodExpense = 6000 ;
+
+const savingsGoalMet = true ;
+
+let sideIncome = 2000 ;
+
+const totalExpenses = rentExpense + foodExpense ;
+
+const netSavings = sideIncome - totalExpenses ;
+
+console.log ('Total
+
+Name : ${userName}
+
+Total expenses : ${totalExpenses}
+
+stuckm
+
+You are **90% of the way there!** Your variable setup, `const` vs. `let` choices, and math structure are clean. Let's look at the exact **3 tiny bugs** that got you stuck so you can fix them yourself right now:
+
+### 1. Why Your `console.log(...)` Got Stuck (Syntax Error)
+
+Three small syntax details broke here:
+
+1. **Quote type:** You opened with a single quote (`'`) instead of a **backtick** (``` — the key above `Tab` and to the left of `1`). Remember: `${userName}` *only* works inside backticks ``...``!
+2. **Closing characters:** You never closed the string with a matching backtick ``` or closed the function call with `);`.
+3. **Multi-line typing in the Browser Console:** In the Browser DevTools Console, pressing plain `Enter` tries to run the code immediately instead of adding a new line! To type multiple lines inside the Console, hold **`Shift + Enter`** at the end of each line, and only press plain **`Enter`** at the very end after `);`.
+
+---
+
+### 2. Two Logic Bugs to Catch in Your Math
+
+Look at lines 6–10 of your code:
+
+- **Bug A (`let` reassignment):** You declared `let sideIncome = 2000;`, which is great—now actually **update/reassign** it on the next line (for example, `sideIncome = sideIncome + 1000;` or update a `let remainingBalance` variable) so you practice `let` reassignment!
+
+Wait—you earned `monthlyIncome` (`50000`) **plus** `sideIncome` (`2000`), and spent `totalExpenses` (`15000`). If you only do `sideIncome - totalExpenses` (`2000 - 15000`), your savings comes out to `-13000`! Instead, add your incomes together first: `(monthlyIncome + sideIncome) - totalExpenses`.
+
+---
+
+### Your Turn — Fix & Run It!
+
+Fix those details in your Console (remember: use **backticks** ``...``, use `**Shift + Enter**` for new lines, and end with ``);`), then paste both **your updated code** and **the printed Console output** below!
+
+still errorconst userName = "Sohm" ;
+
+const monthlyIncome = 50000 ;
+
+const rentExpense = 9000;
+
+const foodExpense = 6000 ;
+
+const savingsGoalMet = true ;
+
+let sideIncome = 2000 ;
+
+const totalExpenses = rentExpense + foodExpense ;
+
+const netSavings = sideIncome - totalExpenses ;
+
+console.log ('Total
+
+Name : ${userName}
+
+Total expenses : ${totalExpenses}
+
+Look at what happened in your Console—you pasted the exact same code again without changing those 3 lines at the bottom! Let's look at why it gave an error and how to fix each one step by step:
+
+### Why It Still Gave an Error
+
+1. **Line 10 (`console.log ('Total`):** You used a normal single quote `'` instead of a **backtick** ``` (the key above `Tab` and to the left of `1`). Normal quotes `'` cannot span multiple lines and cannot read `${userName}`.
+2. **Line 12 (`Total expenses : ${totalExpenses}`):** You stopped typing before closing the backtick ``` and closing `)`.
+3. **Browser Console `Enter` key:** In the Console, pressing plain `Enter` tries to run an unfinished line immediately. Hold **`Shift + Enter`** to go to the next line while typing, or type it in a simple text/notes box first and paste the whole block into the Console at once.
+
+---
+
+### How to Fix It (Do These 4 Changes Yourself)
+
+1. **Reassign your `let` variable:** Right below `let sideIncome = 2000;`, add a line that updates it (e.g., `sideIncome = sideIncome + 1000;`).
+2. **Fix `netSavings` math:** Change `sideIncome - totalExpenses` so it includes `monthlyIncome` too: `(monthlyIncome + sideIncome) - totalExpenses`.
+3. **Use backticks ``` on `console.log`:`**` Replace `'` with ``` at the start, add lines for net savings and `savingsGoalMet`, and close the end with ``);`.
+4. **Run it in the Console:** Paste or type the complete block (using `Shift + Enter` for line breaks) and press `Enter`.
+
+Reply with your
+
+**updated code**
+
+and
+
+**the printed Console output**
+
+!
+
+Uodated -
+
+const userName = "Sohm" ;
+
+const monthlyIncome = 50000 ;
+
+const rentExpense = 9000;
+
+const foodExpense = 6000 ;
+
+const savingsGoalMet = true ;
+
+let sideIncome = 2000 ;
+
+const totalExpenses = rentExpense + foodExpense ;
+
+const netSavings = (monthlyIncome + sideIncome) - totalExpenses ;
+
+console.log (`Total
+
+Name : ${userName}
+
+Total expenses : ${totalExpenses} `);
+
+const userName = "Sohm" ;
+
+const monthlyIncome = 50000 ;
+
+const rentExpense = 9000;
+
+const foodExpense = 6000 ;
+
+const savingsGoalMet = true ;
+
+let sideIncome = 2000 ;
+
+const totalExpenses = rentExpense + foodExpense ;
+
+const netSavings = (monthlyIncome + sideIncome) - totalExpenses ;
+
+console.log (`Total
+
+Name : ${userName}
+
+Total expenses : ${totalExpenses} `);
