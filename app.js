@@ -668,7 +668,7 @@ window.addEventListener("load", async function () {
   const localFileInput = document.getElementById("local-file-input");
 
   const hues = [0, 150, 205, -45];
-  let books = [["Day 1", 0, 1, { path: "day 1.md", label: "Day 1" }], ["Day 2", 150, 0], ["Day 3", 205, 0], ["Day 4", -45, 0]];
+  let books = [["Day 1", 0, 1, { path: "1 December 26.md", label: "Day 1" }], ["Day 2", 150, 0], ["Day 3", 205, 0], ["Day 4", -45, 0]];
 
   if (window.location.protocol === "file:") {
     fileFallbackBtn.hidden = false;

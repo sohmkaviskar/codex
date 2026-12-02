@@ -61,7 +61,7 @@ code{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:.85em;backgrou
 pre{background:var(--card);padding:16px;border-radius:12px;overflow-x:auto}
 pre code{background:none;padding:0;border-radius:0}
 hr{border:0;height:1px;background:var(--line);margin:3em 0}
-img{max-width:100%;border-radius:0;display:block;margin:.4em 0}
+img{max-width:100%;border-radius:14px;display:block;margin:.4em 0}
 blockquote{margin:0 0 1em;padding-left:1em;border-left:2px solid var(--line)}
 .tw{overflow-x:auto}
 table{border-collapse:collapse;font-size:.8em}
@@ -84,7 +84,7 @@ main a:hover{text-decoration:underline}
 img{cursor:zoom-in;border:0;outline:0;-webkit-tap-highlight-color:transparent}
 #lb{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:saturate(180%) blur(24px);-webkit-backdrop-filter:saturate(180%) blur(24px);opacity:0;visibility:hidden;transition:opacity .3s ease,visibility .3s;touch-action:none;cursor:zoom-out}
 #lb.s{opacity:1;visibility:visible}
-#lb img{max-width:94vw;max-height:88vh;margin:0;border:0;border-radius:0;box-shadow:none;cursor:inherit;transform:scale(.92);transition:transform .35s cubic-bezier(.2,.8,.2,1);will-change:transform;-webkit-user-drag:none;user-select:none}
+#lb img{max-width:94vw;max-height:88vh;margin:0;border:0;border-radius:14px;box-shadow:none;cursor:inherit;transform:scale(.92);transition:transform .35s cubic-bezier(.2,.8,.2,1);will-change:transform;-webkit-user-drag:none;user-select:none}
 #lb.s img{transform:scale(var(--z,1)) translate(var(--x,0),var(--y,0))}
 #lb.d img{transition:none}
 

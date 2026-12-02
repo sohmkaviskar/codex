@@ -81,7 +81,7 @@ def build_manifest() -> dict:
                 }
             )
 
-    notes.sort(key=lambda item: (item["updated"], item["_sort"]))
+    notes.sort(key=lambda item: (item["_sort"], item["updated"]))
     for item in notes:
         item.pop("_sort", None)
 
